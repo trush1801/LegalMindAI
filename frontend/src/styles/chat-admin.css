@@ -168,15 +168,16 @@
 
 .citation-source {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
   font-weight: 600;
   font-family: var(--font-mono);
-  margin-bottom: 0.35rem;
   color: var(--color-text-secondary);
 }
 
 .citation-excerpt {
+  margin: 0.5rem 0 0;
   font-family: var(--font-serif);
   font-size: 1rem;
   font-style: italic;

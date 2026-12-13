@@ -52,7 +52,7 @@ const register = async (req, res) => {
       name:              name.trim(),
       email:             email.toLowerCase().trim(),
       password,
-      preferredLanguage: preferredLanguage || 'english',
+      preferredLanguage: preferredLanguage || 'auto',
       role:              'normal_user', // always normal_user on self-register
     });
 
@@ -466,20 +466,20 @@ const deleteAccount = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Your account and all associated documents, analyses, vector indexes, and chat sessions have been permanently purged.',
+      message: 'Your account and its active application data were deleted.',
       data: {
         purgedDocuments: purgeResult.purged.documents,
         purgedFiles:     purgeResult.purged.filesUnlinked,
-        retentionNote:   'In accordance with privacy requirements, all customer document payloads and FAISS vector indices have been deleted from disk and database. Anonymized security audit logs are retained strictly for operational integrity compliance.',
+        retentionNote:   'Operational audit records follow the platform retention policy.',
       },
     });
   } catch (error) {
     console.error('DeleteAccount error:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: {
         code:    'DELETE_ACCOUNT_ERROR',
-        message: 'An unexpected error occurred during account deletion.',
+        message: error.status ? error.message : 'An unexpected error occurred during account deletion.',
       },
     });
   }

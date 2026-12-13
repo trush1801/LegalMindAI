@@ -1,0 +1,357 @@
+{
+  "category_id": "common",
+  "risk_rules": [
+    {
+      "id": "COMMON_UNCAPPED_LIABILITY",
+      "name": "Uncapped liability or indemnity",
+      "applies_to_clause_types": [
+        "liability",
+        "indemnity"
+      ],
+      "patterns": [
+        "(?i)unlimited liability",
+        "(?i)without limitation.{0,40}(?:liability|indemnif)",
+        "(?i)indemnify.{0,100}all losses without cap"
+      ],
+      "severity": "CRITICAL",
+      "weight": 10,
+      "party_perspective": "party exposed to liability",
+      "description_template": "This clause creates uncapped liability or indemnity exposure.",
+      "impact_template": "Exposure may exceed the contract value and available insurance.",
+      "recommendation_template": "Negotiate a defined aggregate cap and carefully scoped exclusions.",
+      "confidence": 0.9,
+      "risk_type": "uncapped_liability",
+      "exclusions": [
+        "\\b(?:no|not|never)\\b.{0,75}\\b(?:unlimited liability|liability without (?:any )?(?:limit|cap))",
+        "\\bunlimited liability\\b.{0,30}\\b(?:is not imposed|shall not apply|is excluded)"
+      ]
+    },
+    {
+      "id": "COMMON_UNILATERAL_TERMINATION",
+      "name": "One-sided termination right",
+      "applies_to_clause_types": [
+        "termination"
+      ],
+      "patterns": [
+        "(?i)(?:company|employer|client|landlord|lender|provider) may terminate.{0,100}(?:at any time|without cause|without notice|sole discretion)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "counterparty to the terminating party",
+      "description_template": "One party can terminate without a matching right, notice, or objective cause.",
+      "impact_template": "The other party may lose the agreement unexpectedly.",
+      "recommendation_template": "Add reciprocal termination rights, notice, and cure protections where appropriate.",
+      "confidence": 0.85,
+      "risk_type": "unilateral_termination",
+      "exclusions": [
+        "\\b(?:either|each) party may terminate",
+        "\\bwithout (?:notice|cause) only (?:in|if|for)"
+      ]
+    },
+    {
+      "id": "COMMON_UNILATERAL_AMENDMENT",
+      "name": "Unilateral amendment right",
+      "applies_to_clause_types": [
+        "variation"
+      ],
+      "patterns": [
+        "(?i)(?:may|reserves? the right to) (?:unilaterally )?(?:amend|modify|change) (?:these |the )?(?:terms|agreement)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "party without amendment control",
+      "description_template": "One party may change agreement terms without mutual consent.",
+      "impact_template": "Material obligations can change after agreement without the other party's approval.",
+      "recommendation_template": "Require written mutual agreement or notice and an exit right for material changes.",
+      "confidence": 0.83,
+      "risk_type": "unilateral_modification",
+      "requires": [
+        "\\b(?:unilateral\\w*|at any time|sole discretion|without (?:advance |prior |written )?(?:notice|consent)|without.{0,55}consent)\\b"
+      ],
+      "exclusions": [
+        "\\b(?:mutual|both parties[’\\x27]?) (?:written )?(?:consent|agreement)\\b",
+        "\\bonly with.{0,70}consent\\b"
+      ]
+    },
+    {
+      "id": "COMMON_ONE_SIDED_ARBITRATOR",
+      "name": "Unilateral arbitrator appointment",
+      "applies_to_clause_types": [
+        "dispute_resolution",
+        "governing_law_dispute"
+      ],
+      "patterns": [
+        "(?i)(?:appoint|nominate|select).{0,60}(?:sole arbitrator|arbitrator).{0,60}(?:by|at the discretion of) (?:the )?(?:company|employer|client|lender|one party)",
+        "(?i)arbitrator shall be appointed solely by (?:the )?(?:company|employer|client|lender|one party)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "party without appointment control",
+      "description_template": "One party controls appointment of the sole arbitrator.",
+      "impact_template": "The appointment process may appear one-sided and create impartiality concerns.",
+      "recommendation_template": "Use mutual appointment or a neutral appointing authority.",
+      "legal_note": "Review the Arbitration and Conciliation Act 1996, including section 12(5) and the Seventh Schedule.",
+      "confidence": 0.84
+    },
+    {
+      "id": "COMMON_ONE_SIDED_FORUM",
+      "name": "One-sided dispute forum selection",
+      "applies_to_clause_types": [
+        "dispute_resolution",
+        "governing_law_dispute",
+        "governing_law"
+      ],
+      "patterns": [
+        "(?i)(?:company|employer|lender|provider) may choose the (?:court|forum|venue) for any dispute",
+        "(?i)exclusive jurisdiction.{0,60}at the sole discretion of"
+      ],
+      "severity": "HIGH",
+      "weight": 5,
+      "party_perspective": "party without forum control",
+      "description_template": "One party controls where disputes must be resolved.",
+      "impact_template": "The other party may face inconvenient or unpredictable dispute costs.",
+      "recommendation_template": "Name a neutral, mutually agreed forum and governing law.",
+      "confidence": 0.75
+    },
+    {
+      "id": "COMMON_PUNITIVE_PENALTY",
+      "name": "Potentially disproportionate penalty",
+      "applies_to_clause_types": [
+        "payment",
+        "liability",
+        "termination"
+      ],
+      "patterns": [
+        "(?i)(?:penalty|liquidated damages|forfeit).{0,80}(?:twice|three times|2x|3x|double|without proof of loss)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "party subject to the charge",
+      "description_template": "The clause imposes a potentially disproportionate penalty or recovery.",
+      "impact_template": "The charge may be substantially greater than demonstrated loss.",
+      "recommendation_template": "Tie recovery to reasonable, documented loss and define a proportionate cap.",
+      "legal_note": "Review section 74 of the Indian Contract Act 1872 where applicable.",
+      "confidence": 0.82
+    },
+    {
+      "id": "COMMON_WITHHOLD_DUES",
+      "name": "Discretionary withholding or set-off",
+      "applies_to_clause_types": [
+        "payment",
+        "liability"
+      ],
+      "patterns": [
+        "(?i)(?:withhold|deduct|set off).{0,100}(?:sole discretion|any amount|without notice)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "party owed payment",
+      "description_template": "Payment may be withheld or set off at one party's discretion.",
+      "impact_template": "Amounts owed may be delayed or reduced without a defined dispute process.",
+      "recommendation_template": "Limit set-off to agreed or finally determined amounts and require prompt notice.",
+      "confidence": 0.8
+    },
+    {
+      "id": "COMMON_AUTO_RENEWAL",
+      "name": "Automatic renewal without a clear exit",
+      "applies_to_clause_types": [
+        "renewal",
+        "term",
+        "termination"
+      ],
+      "patterns": [
+        "\\bautomatically renew\\w*\\b.{0,110}\\b(?:unless|without)\\b.{0,60}\\b(?:notice|cancel|terminate)",
+        "\\brenew\\w* automatically\\b.{0,110}\\b(?:unless|without|no opt.out)\\b",
+        "\\bautomatically renew\\w*\\b.{0,120}\\bnon.cancel"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "party subject to renewal",
+      "description_template": "The agreement renews automatically unless a party follows a cancellation process.",
+      "impact_template": "A missed cancellation window may extend the commitment.",
+      "recommendation_template": "Make renewal periods and cancellation windows prominent and provide advance reminders.",
+      "confidence": 0.78,
+      "risk_type": "automatic_renewal",
+      "exclusions": [
+        "\\b(?:shall|does|will) not automatically renew",
+        "\\b(?:only if|subject to) (?:both parties|mutual written agreement)"
+      ]
+    },
+    {
+      "id": "COMMON_ASSIGNMENT_NO_CONSENT",
+      "name": "Assignment without consent",
+      "applies_to_clause_types": [
+        "assignment",
+        "other"
+      ],
+      "patterns": [
+        "(?i)(?:may assign|assigns) (?:this agreement|its rights).{0,80}without (?:the other party's )?consent"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "non-assigning party",
+      "description_template": "A party may transfer the agreement without the other party's consent.",
+      "impact_template": "The counterparty may be required to deal with an unknown successor.",
+      "recommendation_template": "Require consent for assignment, with narrowly defined affiliate or restructuring exceptions.",
+      "confidence": 0.78
+    },
+    {
+      "id": "COMMON_MISSING_GOVERNING_LAW",
+      "name": "No governing law detected",
+      "applies_to_clause_types": [
+        "*"
+      ],
+      "patterns": [],
+      "missing_when_all_text_lacks": [
+        "governing law",
+        "governed by",
+        "laws of"
+      ],
+      "severity": "MEDIUM",
+      "weight": 3,
+      "party_perspective": "all parties",
+      "description_template": "No governing law provision was detected in the analyzed text.",
+      "impact_template": "Choice-of-law questions may increase uncertainty and dispute costs.",
+      "recommendation_template": "Identify the governing law and appropriate forum.",
+      "confidence": 0.55,
+      "categories": [
+        "general_other",
+        "business",
+        "corporate",
+        "financial"
+      ]
+    },
+    {
+      "id": "COMMON_MISSING_FORCE_MAJEURE",
+      "name": "No force majeure provision detected",
+      "applies_to_clause_types": [
+        "*"
+      ],
+      "patterns": [],
+      "missing_when_all_text_lacks": [
+        "force majeure",
+        "act of god"
+      ],
+      "severity": "LOW",
+      "weight": 2,
+      "party_perspective": "all parties",
+      "description_template": "No force majeure provision was detected in the analyzed text.",
+      "impact_template": "The agreement may not allocate the impact of events outside a party's control.",
+      "recommendation_template": "Consider defining covered events, notice, mitigation, and termination rights.",
+      "confidence": 0.5,
+      "categories": [
+        "business",
+        "property"
+      ],
+      "relevance": [
+        "\\b(?:deliverables?|ongoing services|maintenance obligations|supply of goods)\\b"
+      ]
+    },
+    {
+      "id": "COMMON_BROAD_WAIVER",
+      "name": "Broad waiver of rights",
+      "applies_to_clause_types": [
+        "other",
+        "waiver"
+      ],
+      "patterns": [
+        "(?i)waive.{0,80}(?:all rights|any and all claims|all claims)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "party giving the waiver",
+      "description_template": "The clause broadly waives rights or claims.",
+      "impact_template": "The waiver may reach beyond the specific dispute or obligation intended.",
+      "recommendation_template": "Limit any waiver to identified claims, scope, and time period.",
+      "confidence": 0.76
+    },
+    {
+      "id": "COMMON_SOLE_DISCRETION",
+      "name": "Broad sole-discretion language",
+      "applies_to_clause_types": [
+        "other",
+        "payment",
+        "termination"
+      ],
+      "patterns": [
+        "(?i)sole discretion.{0,100}(?:determine|decide|withhold|reject|change|approve)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "party subject to the discretion",
+      "description_template": "A material decision is left to one party's sole discretion.",
+      "impact_template": "The decision may be difficult to predict or challenge.",
+      "recommendation_template": "Add objective criteria, a reason-giving requirement, and a review process.",
+      "confidence": 0.74
+    },
+    {
+      "id": "COMMON_NO_SIGNATURE",
+      "name": "Missing execution block",
+      "applies_to_clause_types": [
+        "*"
+      ],
+      "patterns": [],
+      "missing_when_segment_type_absent": "SIGNATURE_BLOCK",
+      "severity": "MEDIUM",
+      "weight": 3,
+      "party_perspective": "all parties",
+      "description_template": "No clear signature or execution block was detected.",
+      "impact_template": "Execution and authority to bind the parties may be harder to establish.",
+      "recommendation_template": "Add signature fields, printed names, titles, dates, and witness details if required.",
+      "confidence": 0.5,
+      "categories": [
+        "employment",
+        "financial",
+        "property",
+        "legal",
+        "corporate",
+        "business"
+      ],
+      "exclusions": [
+        "\\bexecuted electronically\\b"
+      ]
+    },
+    {
+      "id": "COMMON_BROAD_INDEMNITY",
+      "version": "2.0",
+      "name": "Broad indemnification",
+      "risk_type": "broad_indemnification",
+      "applies_to_clause_types": [
+        "indemnity",
+        "liability"
+      ],
+      "patterns": [
+        "\\bindemnif\\w*\\b.{0,120}\\b(?:any and all losses|all losses|all claims|without (?:cap|limitation)|regardless of fault)\\b"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "The indemnifying party may have broad exposure for the covered losses.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Limit indemnity to specified claims, fault, and a defined scope or cap."
+    },
+    {
+      "id": "COMMON_NOTICE_ACK_GATE",
+      "version": "2.0",
+      "name": "Notice receipt gated on manual acknowledgement",
+      "risk_type": "notice_acknowledgement_gate",
+      "applies_to_clause_types": [
+        "notice",
+        "termination",
+        "procedural"
+      ],
+      "patterns": [
+        "(?i)(?:email\\s+notice|written\\s+notice|notices?)\\b.{0,110}\\b(?:treated as received|deemed received|effective)\\b.{0,80}\\b(?:when|only when|only after|upon)\\b.{0,65}\\b(?:non-automated|manual|affirmative|express)\\s+acknowledg(?:e)?ment\\b"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "both parties",
+      "description_template": "Written or email notice is treated as received only upon a non-automated acknowledgement from the recipient.",
+      "impact_template": "A counterparty can delay or frustrate time-sensitive notices (such as termination, rent default, or cure notices) simply by withholding manual acknowledgement.",
+      "recommendation_template": "Provide a deemed-delivery fallback (for example, 24 hours after transmission where no delivery bounce notification is received), or require delivery by registered courier alongside email.",
+      "confidence": 0.86,
+      "exclusions": [
+        "\\bdeemed received\\b.{0,60}\\bno (?:automated )?(?:bounce|failure|undeliverable)\\b"
+      ]
+    }
+  ]
+}

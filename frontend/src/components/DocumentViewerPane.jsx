@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -12,7 +12,61 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { documentAPI } from '../services/api';
+import { downloadBlobFile } from '../config/constants';
+import {
+  normalizeEvidence,
+  resolveEvidenceHighlight,
+  splitTextAroundUniqueMatch,
+} from '../utils/evidence';
+import { sharedPageImageCache } from '../utils/pageImageCache';
 import Spinner from './Spinner';
+
+function ScannedPageEvidence({ documentId, revision, source, boxes, zoom }) {
+  const [preview, setPreview] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    let url = null;
+    const revKey = revision || 'rev-1';
+    const cachedBlob = sharedPageImageCache.get(documentId, revKey, source.page);
+    if (cachedBlob) {
+      url = URL.createObjectURL(cachedBlob);
+      setPreview(url);
+      return () => { active = false; if (url) URL.revokeObjectURL(url); };
+    }
+
+    const controller = new AbortController();
+    documentAPI.getPageImage(documentId, source.page, revKey, { signal: controller.signal }).then((response) => {
+      if (!active) return;
+      sharedPageImageCache.set(documentId, revKey, source.page, response.data);
+      url = URL.createObjectURL(response.data);
+      setPreview(url);
+    }).catch((err) => {
+      if (!active || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+      setPreview(false);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [documentId, revision, source.page]);
+
+  if (preview === false) return <p role="status">The original page preview is unavailable. See the extracted source below.</p>;
+  if (!preview) return <Spinner label="Loading original scanned page" />;
+  return (
+    <div style={{ overflow: 'auto', marginBottom: '1rem' }}>
+      <div style={{ position: 'relative', width: `${zoom}%`, aspectRatio: `${source.width} / ${source.height}` }}>
+        <img src={preview} alt={`Original scanned page ${source.page}`} style={{ display: 'block', width: '100%', height: '100%' }} />
+        {boxes.map(([x0, y0, x1, y1], index) => (
+          <span aria-hidden="true" key={index} style={{ position: 'absolute', pointerEvents: 'none',
+            left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`,
+            height: `${(y1 - y0) * 100}%`, background: '#facc1566', border: '1px solid #a16207' }} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function DocumentViewerPane({
   document,
@@ -37,7 +91,7 @@ export default function DocumentViewerPane({
     let active = true;
     let url = null;
 
-    if (viewMode === 'preview' && document?._id && !fileBlobUrl) {
+    if (viewMode === 'preview' && document?._id) {
       setLoadingFile(true);
       setFileError(null);
 
@@ -66,25 +120,56 @@ export default function DocumentViewerPane({
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [viewMode, document?._id, document?.mimeType, fileBlobUrl]);
+  }, [viewMode, document?._id, document?.mimeType]);
+
+  const normalizedEvidence = useMemo(() => normalizeEvidence(activeEvidence), [activeEvidence]);
+
+  // Assemble source passages from extractedText or classified clauses
+  const extractedRawText = metadata?.extractedText || '';
+  const translations = (metadata?.translationSegments || []).filter((item) => item.translation_status === 'validated');
+  const hasTranslationIssues = (metadata?.translationSegments || []).some((item) =>
+    ['validation_failed', 'unverifiable'].includes(item.translation_status));
+  const originalCharacters = useMemo(() => Array.from(extractedRawText), [extractedRawText]);
+
+  // Group clauses by page if available
+  const clausesWithPages = useMemo(
+    () => clauses.filter((c) => c && (c.clauseText || c.text)),
+    [clauses]
+  );
+
+  const evidenceHighlight = useMemo(
+    () => resolveEvidenceHighlight(extractedRawText, normalizedEvidence, clausesWithPages),
+    [extractedRawText, normalizedEvidence, clausesWithPages]
+  );
+  const exactEvidence = normalizedEvidence?.text || '';
+  const evidenceStart = evidenceHighlight.start;
+  const evidenceEnd = evidenceHighlight.end;
+  const scannedPage = metadata?.ocrEvidence?.find((item) =>
+    item.page === normalizedEvidence?.page || (evidenceStart !== null && item.char_start <= evidenceStart && evidenceEnd <= item.char_end));
+  const ocrBoxes = evidenceStart === null || !scannedPage ? [] :
+    scannedPage.lines.flatMap((line) => line.words.filter((word) =>
+      scannedPage.char_start + word.start < evidenceEnd && scannedPage.char_start + word.end > evidenceStart).map((word) => word.box));
+  const matchedTranslations = evidenceStart === null ? [] : translations.filter((item) =>
+    item.char_start <= evidenceStart && evidenceEnd <= item.char_end);
+  const hasExtractedText = Boolean(extractedRawText && extractedRawText.trim().length > 0);
 
   // Scroll to targeted evidence passage when activeEvidence changes
   useEffect(() => {
-    if (!activeEvidence) return;
-
-    // Switch to passages if in preview mode so user sees exact highlight
-    if (viewMode !== 'passages') {
-      setViewMode('passages');
-    }
+    if (!normalizedEvidence) return;
 
     const timer = setTimeout(() => {
       const targetKey =
-        activeEvidence.key ||
-        (activeEvidence.page ? `page-${activeEvidence.page}` : null) ||
-        (activeEvidence.clauseId ? `clause-${activeEvidence.clauseId}` : null);
+        (evidenceStart !== null && passageRefs.current['targeted-evidence'] ? 'targeted-evidence' : null) ||
+        (evidenceHighlight.matchedClauseKey && passageRefs.current[evidenceHighlight.matchedClauseKey]
+          ? evidenceHighlight.matchedClauseKey : null) ||
+        normalizedEvidence.key ||
+        (normalizedEvidence.clauseId && passageRefs.current[`clause-${normalizedEvidence.clauseId}`]
+          ? `clause-${normalizedEvidence.clauseId}` : null) ||
+        (normalizedEvidence.page ? `page-${normalizedEvidence.page}` : null);
 
-      if (targetKey && passageRefs.current[targetKey]) {
-        passageRefs.current[targetKey].scrollIntoView({
+      const targetEl = targetKey ? passageRefs.current[targetKey] : null;
+      if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+        targetEl.scrollIntoView({
           behavior: 'smooth',
           block: 'center',
         });
@@ -92,14 +177,7 @@ export default function DocumentViewerPane({
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [activeEvidence, viewMode]);
-
-  // Assemble source passages from extractedText or classified clauses
-  const extractedRawText = metadata?.extractedText || '';
-  const hasExtractedText = Boolean(extractedRawText && extractedRawText.trim().length > 0);
-
-  // Group clauses by page if available
-  const clausesWithPages = clauses.filter((c) => c && (c.clauseText || c.text));
+  }, [normalizedEvidence, evidenceHighlight.matchedClauseKey, evidenceStart, viewMode]);
 
   // Determine pages array
   const totalPages = metadata?.pageCount || document?.pageCount || 1;
@@ -107,7 +185,7 @@ export default function DocumentViewerPane({
   // Filter passages by user search query
   const matchesSearch = (text) => {
     if (!searchTerm) return true;
-    return (text || '').toLowerCase().includes(searchTerm.toLowerCase());
+    return (text || '').normalize('NFC').toLowerCase().includes(searchTerm.normalize('NFC').toLowerCase());
   };
 
   const handleDownload = async () => {
@@ -116,14 +194,7 @@ export default function DocumentViewerPane({
       const blob = new Blob([res.data], {
         type: document.mimeType || 'application/octet-stream',
       });
-      const url = URL.createObjectURL(blob);
-      const a = window.document.createElement('a');
-      a.href = url;
-      a.download = document.originalName || `contract_${document._id}.pdf`;
-      window.document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(blob, document.originalName || `contract_${document._id}.pdf`);
     } catch (err) {
       alert('Failed to download original document: ' + (err.message || 'Unknown error'));
     }
@@ -192,6 +263,10 @@ export default function DocumentViewerPane({
               <BookOpen size={13} />
               <span>Passages</span>
             </button>
+            {translations.length > 0 && (
+              <button className={`workspace-layout-btn ${viewMode === 'translations' ? 'active' : ''}`}
+                onClick={() => setViewMode('translations')}>Translations</button>
+            )}
             <button
               className={`workspace-layout-btn ${viewMode === 'preview' ? 'active' : ''}`}
               onClick={() => setViewMode('preview')}
@@ -259,7 +334,7 @@ export default function DocumentViewerPane({
           />
         </div>
 
-        {viewMode === 'passages' && (
+        {viewMode !== 'preview' && (
           <div className="flex-center gap-1">
             <button
               className="btn btn-ghost btn-xs"
@@ -283,8 +358,9 @@ export default function DocumentViewerPane({
       </div>
 
       {/* Active Evidence Notification Strip */}
-      {activeEvidence && (
-        <div className="evidence-banner-strip">
+      {hasTranslationIssues && <p role="status" className="muted">Some translated passages could not be validated.</p>}
+      {normalizedEvidence && (
+        <div className="evidence-banner-strip" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
           <div className="flex-center gap-2">
             <span
               style={{
@@ -298,18 +374,36 @@ export default function DocumentViewerPane({
             <span>
               Targeted Source Evidence:{' '}
               <strong>
-                {activeEvidence.page ? `Page ${activeEvidence.page}` : 'Document Context'}
-                {activeEvidence.section ? ` · Section ${activeEvidence.section}` : ''}
+                {normalizedEvidence.page ? `Page ${normalizedEvidence.page}` : 'Document Context'}
+                {normalizedEvidence.section ? ` · Section ${normalizedEvidence.section}` : ''}
               </strong>
+              {evidenceHighlight.message && (
+                <span className="muted text-xs" style={{ marginLeft: '0.5rem' }}>
+                  ({evidenceHighlight.message})
+                </span>
+              )}
             </span>
           </div>
-          <button
-            className="btn btn-ghost btn-xs text-mono"
-            onClick={onClearEvidence}
-            style={{ fontSize: '11px', textDecoration: 'underline' }}
-          >
-            Clear Target
-          </button>
+          <div className="flex-center gap-2">
+            {viewMode === 'preview' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs text-mono"
+                onClick={() => setViewMode('passages')}
+                style={{ fontSize: '11px' }}
+              >
+                Highlight Source Passage
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs text-mono"
+              onClick={onClearEvidence}
+              style={{ fontSize: '11px', textDecoration: 'underline' }}
+            >
+              Clear Target
+            </button>
+          </div>
         </div>
       )}
 
@@ -328,7 +422,7 @@ export default function DocumentViewerPane({
               </div>
             ) : fileBlobUrl ? (
               <iframe
-                src={`${fileBlobUrl}#toolbar=1&navpanes=1`}
+                src={`${fileBlobUrl}#${normalizedEvidence?.page ? `page=${normalizedEvidence.page}&` : ''}toolbar=1&navpanes=1`}
                 title={document.originalName || 'Contract Document'}
                 style={{
                   width: '100%',
@@ -349,8 +443,42 @@ export default function DocumentViewerPane({
             )}
           </div>
         ) : (
-          /* Extracted Source Passages Mode */
+          /* Original passages and verified translations */
           <div>
+            {normalizedEvidence && evidenceStart !== null && (
+              <section
+                ref={(el) => {
+                  if (el) passageRefs.current['targeted-evidence'] = el;
+                }}
+                className="passage-block is-targeted"
+                aria-label="Original source evidence"
+              >
+                <blockquote><mark>{exactEvidence}</mark></blockquote>
+                {matchedTranslations.map((item) => <p key={item.source_chunk_id} lang={item.translated_language}>
+                  Validated translation of the source passage · {item.translated_text}</p>)}
+                {scannedPage && (
+                  <ScannedPageEvidence
+                    key={`${document._id}-${document.documentRevision || metadata?.sourceRevision || document.version || 1}-${scannedPage.page}`}
+                    documentId={document._id}
+                    revision={document.documentRevision || metadata?.sourceRevision || document.version || 1}
+                    source={scannedPage}
+                    boxes={ocrBoxes}
+                    zoom={zoomLevel}
+                  />
+                )}
+                {normalizedEvidence.page && !ocrBoxes.length && <p className="muted">PDF reference is page-level for this excerpt.</p>}
+              </section>
+            )}
+            {viewMode === 'translations' ? <div>
+              {translations.filter((item) => matchesSearch(item.translated_text)).map((item) => (
+                <section className="passage-block" key={item.source_chunk_id}>
+                  {item.page_number && <p className="muted">Page {item.page_number}</p>}
+                  <p lang={item.translated_language}>{item.translated_text}</p>
+                  <details><summary>Original source</summary><p lang={item.source_language}>
+                    {originalCharacters.slice(item.char_start, item.char_end).join('')}</p></details>
+                </section>
+              ))}
+            </div> : <>
             <div
               style={{
                 display: 'flex',
@@ -379,15 +507,17 @@ export default function DocumentViewerPane({
                     const pageNum = clause.page || null;
                     const sectionName = clause.section || null;
                     const clauseType = clause.clauseType || clause.type || 'Provision';
+                    const key = `clause-${clause._id || idx}`;
 
                     const isTargeted =
-                      activeEvidence &&
-                      ((activeEvidence.page && activeEvidence.page === pageNum) ||
-                        (activeEvidence.clauseId && activeEvidence.clauseId === clause._id) ||
-                        (activeEvidence.text &&
-                          clauseText.toLowerCase().includes(activeEvidence.text.slice(0, 30).toLowerCase())));
-
-                    const key = `clause-${clause._id || idx}`;
+                      normalizedEvidence &&
+                      ((evidenceHighlight.matchedClauseKey && evidenceHighlight.matchedClauseKey === key) ||
+                        (normalizedEvidence.clauseId && String(normalizedEvidence.clauseId) === String(clause.clauseId || clause._id || '')) ||
+                        (!evidenceHighlight.matchedClauseKey && normalizedEvidence.page && normalizedEvidence.page === pageNum &&
+                          (!exactEvidence || clauseText.toLowerCase().includes(exactEvidence.slice(0, 30).toLowerCase()))));
+                    const inlineSplit = isTargeted && evidenceHighlight.status !== 'ambiguous'
+                      ? splitTextAroundUniqueMatch(clauseText, exactEvidence)
+                      : null;
 
                     return (
                       <div
@@ -395,7 +525,10 @@ export default function DocumentViewerPane({
                         ref={(el) => {
                           if (el) {
                             passageRefs.current[key] = el;
-                            if (pageNum) passageRefs.current[`page-${pageNum}`] = el;
+                            if (clause.clauseId) passageRefs.current[`clause-${clause.clauseId}`] = el;
+                            if (pageNum && !passageRefs.current[`page-${pageNum}`]) {
+                              passageRefs.current[`page-${pageNum}`] = el;
+                            }
                           }
                         }}
                         className={`passage-block ${isTargeted ? 'is-targeted' : ''}`}
@@ -439,7 +572,13 @@ export default function DocumentViewerPane({
                         </div>
 
                         <div className="source-verbatim-box" style={{ margin: 0 }}>
-                          "{clauseText}"
+                          "{inlineSplit ? (
+                            <>
+                              {inlineSplit[0]}
+                              <mark>{inlineSplit[1]}</mark>
+                              {inlineSplit[2]}
+                            </>
+                          ) : clauseText}"
                         </div>
                       </div>
                     );
@@ -453,9 +592,10 @@ export default function DocumentViewerPane({
                   .filter((p) => p.trim().length > 0 && matchesSearch(p))
                   .map((paragraph, pIdx) => {
                     const key = `p-${pIdx}`;
-                    const isTargeted =
-                      activeEvidence?.text &&
-                      paragraph.toLowerCase().includes(activeEvidence.text.slice(0, 30).toLowerCase());
+                    const paraSplit = normalizedEvidence && evidenceHighlight.status !== 'ambiguous'
+                      ? splitTextAroundUniqueMatch(paragraph, exactEvidence)
+                      : null;
+                    const isTargeted = Boolean(paraSplit);
 
                     return (
                       <div
@@ -481,7 +621,13 @@ export default function DocumentViewerPane({
                             color: 'var(--color-text)',
                           }}
                         >
-                          {paragraph}
+                          {paraSplit ? (
+                            <>
+                              {paraSplit[0]}
+                              <mark>{paraSplit[1]}</mark>
+                              {paraSplit[2]}
+                            </>
+                          ) : paragraph}
                         </div>
                       </div>
                     );
@@ -499,6 +645,7 @@ export default function DocumentViewerPane({
                 </button>
               </div>
             )}
+            </>}
           </div>
         )}
       </div>

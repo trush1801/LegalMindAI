@@ -9,6 +9,9 @@ const RiskFinding      = require('./RiskFinding.model');
 const ChatHistory      = require('./ChatHistory.model');
 const Report           = require('./Report.model');
 const ContractReminder = require('./ContractReminder.model');
+const Notification     = require('./Notification.model');
+const Obligation       = require('./Obligation.model');
+const Bookmark         = require('./Bookmark.model');
 const AuditLog         = require('./AuditLog.model');
 const PlatformSettings = require('./PlatformSettings.model');
 
@@ -21,6 +24,9 @@ module.exports = {
   ChatHistory,
   Report,
   ContractReminder,
+  Notification,
+  Obligation,
+  Bookmark,
   AuditLog,
   PlatformSettings,
 };

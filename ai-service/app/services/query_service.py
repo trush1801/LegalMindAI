@@ -4,7 +4,7 @@ Query Analyzer + RAG Retrieval Service — Part 11
 Classifies user questions into:
   risk | clause | summary | date | general
 
-Then retrieves relevant FAISS chunks for the document.
+Used by the LangGraph retrieval routes.
 Does NOT call Gemini yet — that is Part 12.
 """
 
@@ -13,7 +13,6 @@ import re
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 
-from app.services.vector_service import search_faiss_index, VectorSearchResult
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +93,7 @@ _INTENT_PATTERNS: dict[str, list[tuple[str, float]]] = {
     ],
 }
 
-# Optional clause-type hint extraction for better FAISS query rewriting
+# Optional clause-type hint extraction for better semantic query rewriting
 _CLAUSE_HINTS: list[tuple[str, str]] = [
     (r"\bterminat", "termination"),
     (r"\bconfidential|\bnda\b|\bnon[- ]?disclosure", "confidentiality"),
@@ -118,48 +117,12 @@ class QueryAnalysis:
     category: str                 # risk | clause | summary | date | general
     confidence: float
     clause_hint: Optional[str]    # e.g. termination, payment
-    rewritten_query: str          # optimized for FAISS retrieval
+    rewritten_query: str          # optimized for semantic retrieval
     matched_signals: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
 
-
-@dataclass
-class RetrievedChunk:
-    chunk_id: str
-    document_id: str
-    chunk_index: int
-    page: int
-    section: Optional[str]
-    section_title: Optional[str]
-    text: str
-    clause_type: Optional[str]
-    score: float
-    citation: str                 # "Page 3, Section 3.1"
-
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-
-@dataclass
-class RAGResult:
-    document_id: str
-    query: str
-    analysis: QueryAnalysis
-    retrieved_chunks: list[RetrievedChunk] = field(default_factory=list)
-    total_retrieved: int = 0
-    has_sufficient_context: bool = False
-    retrieval_note: str = ""
-
-    def to_dict(self) -> dict:
-        d = asdict(self)
-        return d
-
-
-# ─────────────────────────────────────────────────────────────
-# Query Analyzer
-# ─────────────────────────────────────────────────────────────
 
 def analyze_query(query: str) -> QueryAnalysis:
     """
@@ -216,7 +179,7 @@ def analyze_query(query: str) -> QueryAnalysis:
 
     logger.info(
         f"Query analyzed: category={best_category} | conf={confidence:.2f} | "
-        f"hint={clause_hint} | q='{q[:80]}'"
+        f"hint={clause_hint}"
     )
 
     return QueryAnalysis(
@@ -236,7 +199,7 @@ def _rewrite_query_for_retrieval(
 ) -> str:
     """
     Expand short questions into richer retrieval queries.
-    Improves FAISS semantic recall without changing user intent.
+    Improves semantic semantic recall without changing user intent.
     """
     base = query.strip()
 
@@ -265,124 +228,3 @@ def _rewrite_query_for_retrieval(
     if extra:
         return f"{base} | " + " ".join(extra[:5])
     return base
-
-
-# ─────────────────────────────────────────────────────────────
-# RAG Retrieval
-# ─────────────────────────────────────────────────────────────
-
-def _to_citation(page: int, section: Optional[str]) -> str:
-    if section and str(section).strip():
-        return f"Page {page}, Section {section}"
-    return f"Page {page}"
-
-
-def retrieve_for_query(
-    document_id: str,
-    query: str,
-    top_k: int = 5,
-    min_score: float = 0.25,
-) -> RAGResult:
-    """
-    Full Part 11 pipeline:
-      1. Analyze query intent
-      2. Retrieve FAISS chunks
-      3. Filter + attach citations
-    """
-    analysis = analyze_query(query)
-
-    # Dynamic top_k by intent
-    effective_k = top_k
-    if analysis.category == "summary":
-        effective_k = max(top_k, 8)
-    elif analysis.category in ("clause", "date"):
-        effective_k = max(top_k, 5)
-
-    try:
-        raw_results: list[VectorSearchResult] = search_faiss_index(
-            document_id=document_id,
-            query=analysis.rewritten_query,
-            top_k=effective_k,
-        )
-    except FileNotFoundError:
-        return RAGResult(
-            document_id=document_id,
-            query=query,
-            analysis=analysis,
-            retrieved_chunks=[],
-            total_retrieved=0,
-            has_sufficient_context=False,
-            retrieval_note=(
-                "No FAISS index found for this document. "
-                "Ensure Part 10 vector indexing completed successfully."
-            ),
-        )
-    except Exception as e:
-        logger.error(f"FAISS retrieval failed for {document_id}: {e}", exc_info=True)
-        return RAGResult(
-            document_id=document_id,
-            query=query,
-            analysis=analysis,
-            retrieved_chunks=[],
-            total_retrieved=0,
-            has_sufficient_context=False,
-            retrieval_note=f"Retrieval error: {str(e)}",
-        )
-
-    chunks: list[RetrievedChunk] = []
-    for r in raw_results:
-        if r.score < min_score:
-            continue
-
-        # Soft boost if clause_hint matches chunk clause_type
-        score = r.score
-        if analysis.clause_hint and r.clause_type and analysis.clause_hint == r.clause_type:
-            score = min(score + 0.05, 1.0)
-
-        chunks.append(
-            RetrievedChunk(
-                chunk_id=r.chunk_id,
-                document_id=r.document_id,
-                chunk_index=r.chunk_index,
-                page=r.page,
-                section=r.section,
-                section_title=r.section_title,
-                text=r.text,
-                clause_type=r.clause_type,
-                score=round(score, 4),
-                citation=_to_citation(r.page, r.section),
-            )
-        )
-
-    # Re-rank by score descending after boost
-    chunks.sort(key=lambda c: c.score, reverse=True)
-
-    # Sufficient context heuristic
-    has_sufficient = False
-    note = ""
-    if not chunks:
-        note = "No relevant document chunks found above similarity threshold."
-    elif chunks[0].score >= 0.45 or (len(chunks) >= 2 and chunks[0].score >= 0.35):
-        has_sufficient = True
-        note = f"Retrieved {len(chunks)} relevant chunk(s) for category '{analysis.category}'."
-    else:
-        has_sufficient = len(chunks) >= 1
-        note = (
-            f"Retrieved {len(chunks)} chunk(s) with moderate confidence. "
-            "Answer may be limited."
-        )
-
-    logger.info(
-        f"RAG retrieval: doc={document_id} | category={analysis.category} | "
-        f"chunks={len(chunks)} | sufficient={has_sufficient}"
-    )
-
-    return RAGResult(
-        document_id=document_id,
-        query=query,
-        analysis=analysis,
-        retrieved_chunks=chunks,
-        total_retrieved=len(chunks),
-        has_sufficient_context=has_sufficient,
-        retrieval_note=note,
-    )

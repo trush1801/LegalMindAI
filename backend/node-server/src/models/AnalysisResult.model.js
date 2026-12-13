@@ -23,15 +23,34 @@ const EntitySchema = new mongoose.Schema(
 
 const ClauseSchema = new mongoose.Schema(
   {
-    clauseType:   { type: String, required: true },
-    clauseText:   { type: String, required: true },
-    page:         { type: Number, default: null },
-    section:      { type: String, default: null },
-    confidence:   { type: Number, default: null },
-    status:       { type: String, default: null },
-    clauseName:   { type: String, default: null },
-    significance: { type: String, default: null },
-    sectionType:  { type: String, default: 'SUBSTANTIVE' },
+    clauseId:            { type: String, default: null },
+    clauseType:          { type: String, required: true },
+    labels:              { type: [String], default: [] },
+    sourceSpan:          { type: mongoose.Schema.Types.Mixed, default: null },
+    labelEvidence:       { type: [mongoose.Schema.Types.Mixed], default: [] },
+    inlegalbertCorroboratedLabels: { type: [String], default: undefined },
+    clauseText:          { type: String, required: true },
+    page:                { type: Number, default: null },
+    section:             { type: String, default: null },
+    originalHeading:     { type: String, default: null },
+    parentSectionId:     { type: String, default: null },
+    documentFamily:      { type: String, default: 'contractual' },
+    charStart:           { type: Number, default: null },
+    charEnd:             { type: Number, default: null },
+    confidence:          { type: Number, default: null },
+    detectionMethod:     { type: String, default: null },
+    evidenceStatus:      { type: String, default: null },
+    matchedKeywords:     { type: [String], default: [] },
+    entitiesInClause:    { type: [String], default: [] },
+    relatedDates:        { type: [String], default: [] },
+    relatedAmounts:      { type: [String], default: [] },
+    relatedObligations:  { type: [String], default: [] },
+    relatedRiskIds:      { type: [String], default: [] },
+    status:              { type: String, default: null },
+    clauseName:          { type: String, default: null },
+    significance:        { type: String, default: null },
+    sectionType:         { type: String, default: 'SUBSTANTIVE' },
+    segmentType:         { type: String, default: 'OPERATIVE_CLAUSE' },
   },
   { _id: false }
 );
@@ -84,6 +103,10 @@ const AnalysisResultSchema = new mongoose.Schema(
     structuredObligations: { type: Array, default: [] },
     missingProvisions:     { type: Array, default: [] },
     classification:        { type: Object, default: {} },
+    category:              { type: Object, default: {} },
+    overallRisk:           { type: Object, default: {} },
+    overallRiskScore:      { type: Number, default: null },
+    warnings:              { type: [String], default: [] },
 
     summary: {
       fullSummary:    { type: String,   default: null },
@@ -92,6 +115,7 @@ const AnalysisResultSchema = new mongoose.Schema(
       importantDates: { type: [String], default: []   },
     },
 
+    sourceRevision: String,
     modelVersions: {
       ner:    { type: String, default: null },
       clause: { type: String, default: null },

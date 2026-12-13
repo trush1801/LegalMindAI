@@ -122,7 +122,7 @@ export default function DashboardPage() {
   };
 
   const totalDocs = safeDocs.length;
-  const completedDocs = safeDocs.filter((d) => (d.processingStatus || d.status) === 'completed').length;
+  const completedDocs = safeDocs.filter((d) => (d.processingStatus || d.status) === 'completed' && d.ragAvailable === true).length;
 
   const highRiskDocs = safeDocs.filter((d) => {
     const { score, level } = getDocRiskInfo(d);
@@ -370,7 +370,7 @@ export default function DashboardPage() {
                                 </span>
                               </td>
                               <td>
-                                <span className={`badge ${st === 'completed' ? 'badge-success' : st === 'failed' ? 'badge-danger' : 'badge-warning'} text-xs`}>
+                                <span className={`badge ${st === 'completed' && doc.ragAvailable ? 'badge-success' : st === 'failed' ? 'badge-danger' : 'badge-warning'} text-xs`}>
                                   {st}
                                 </span>
                               </td>

@@ -23,6 +23,8 @@ const DocumentMetadataSchema = new mongoose.Schema(
     estimatedPageCount:    { type: Number,  default: null },
     pageCountIsEstimated:  { type: Boolean, default: false },
     wordCount:             { type: Number,  default: 0 },
+    extractedWordCount: { type: Number, default: null },
+    translatedWordCount: { type: Number, default: null },
     rawWordCount:   { type: Number, default: null },
     characterCount: { type: Number, default: 0 },
     chunkCount:     { type: Number, default: 0 },
@@ -30,6 +32,12 @@ const DocumentMetadataSchema = new mongoose.Schema(
     // ── Language (Part 05) ──────────────────────────────────
     // ISO codes: 'en', 'hi', 'gu'
     detectedLanguage:   { type: String, default: 'en' },
+    languageDetails: mongoose.Schema.Types.Mixed,
+    legalNlp: mongoose.Schema.Types.Mixed,
+    pageLanguages: [mongoose.Schema.Types.Mixed],
+    translationSegments: [mongoose.Schema.Types.Mixed],
+    ocrEvidence: [mongoose.Schema.Types.Mixed],
+    extractionWarnings: [String],
     languageConfidence: { type: Number, default: null  },
     wasTranslated:      { type: Boolean, default: false },
 
@@ -40,6 +48,9 @@ const DocumentMetadataSchema = new mongoose.Schema(
     // Part 06 methods: 'txt', 'docx', 'pymupdf', 'easyocr', 'pymupdf+easyocr', 'unknown'
     extractionMethod: { type: String, default: null },
 
+    sourceRevision: String,
+    originalExtraction: Boolean,
+    extractionComplete: Boolean,
     extractedAt:   { type: Date,   default: null },
     extractedText: { type: String, default: null }, // Full extracted text (ERR-DATA-001)
     plainSummary:  { type: String, default: null }, // Plain language summary (ERR-DATA-001)

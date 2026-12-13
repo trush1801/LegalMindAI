@@ -4,10 +4,8 @@
 
 # Environment files
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 
 # Node
 node_modules/
@@ -31,14 +29,15 @@ build/
 *.egg
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# React build
-frontend/build/
-frontend/dist/
-
-# FAISS indexes
-faiss_indexes/*.index
-faiss_indexes/*.pkl
+# Local vector data
+/qdrant_storage/
+/qdrant_data/
+/faiss_indexes/*
+!/faiss_indexes/.gitkeep
 
 # Uploaded files
 storage/*
@@ -51,6 +50,11 @@ reports/*
 # Logs
 logs/
 *.log
+
+# Temporary files
+*.tmp
+*.temp
+/tmp/
 
 # OS
 .DS_Store
@@ -74,6 +78,7 @@ mongo_data/
 # Generated reports
 backend/node-server/src/utils/downloaded-report-*.pdf
 
-# Generated vector indexes
-faiss_indexes/*
-!faiss_indexes/.gitkeep
+# Private legal annotations and trained model artifacts
+/ai-service/training/inlegalbert/datasets/
+/ai-service/training/inlegalbert/checkpoints/
+/ai-service/training/inlegalbert/runs/

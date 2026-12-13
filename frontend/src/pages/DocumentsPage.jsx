@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowUpDown,
   ExternalLink,
   FileText,
@@ -16,6 +17,7 @@ import {
 import UploadModal from '../components/UploadModal';
 import Spinner from '../components/Spinner';
 import { documentAPI } from '../services/api';
+import { createSerializedPoller, hasActiveDocumentProcessing } from '../utils/polling';
 
 const getStageLabel = (stage) => {
   switch (stage) {
@@ -30,52 +32,73 @@ const getStageLabel = (stage) => {
   }
 };
 
+import ProcessingTracker from '../components/ProcessingTracker';
+
 export default function DocumentsPage() {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [retryingId, setRetryingId] = useState(null);
+  const mountedRef = useRef(true);
+  const loadGenRef = useRef(0);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('newest');
   const [viewMode, setViewMode] = useState('table'); // 'table' or 'grid'
   const [uploadOpen, setUploadOpen] = useState(false);
 
-  const loadDocuments = async (silent = false) => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadDocuments = useCallback(async (silent = false, signal = undefined) => {
+    const reqGen = ++loadGenRef.current;
     try {
-      if (!silent) setLoading(true);
-      const res = await documentAPI.list();
+      if (!silent) {
+        setLoading(true);
+        setLoadError('');
+      }
+      const res = await documentAPI.list(undefined, signal ? { signal } : {});
+      if (!mountedRef.current || reqGen !== loadGenRef.current) return;
       const rawDocs =
         res?.data?.data?.documents ||
         res?.data?.documents ||
         (Array.isArray(res?.data?.data) ? res.data.data : null) ||
         (Array.isArray(res?.data) ? res.data : []);
       setDocuments(Array.isArray(rawDocs) ? rawDocs : []);
+      setLoadError('');
     } catch (err) {
+      if (!mountedRef.current || err?.raw?.name === 'CanceledError' || err?.raw?.code === 'ERR_CANCELED') return;
       console.error('Failed to load documents:', err);
-      if (!silent) setDocuments([]);
+      if (!silent) {
+        setLoadError(err?.message || 'Unable to load documents.');
+        setDocuments([]);
+      }
     } finally {
-      if (!silent) setLoading(false);
+      if (mountedRef.current && !silent) setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadDocuments();
   }, []);
 
-  // Active polling while any document is in pending or processing state
   useEffect(() => {
-    const hasActiveProcessing = documents.some(
-      (d) => (d.processingStatus || d.status) === 'pending' || (d.processingStatus || d.status) === 'processing'
-    );
-    if (!hasActiveProcessing) return;
+    const controller = new AbortController();
+    loadDocuments(false, controller.signal);
+    return () => controller.abort();
+  }, [loadDocuments]);
 
-    const interval = setInterval(() => {
-      loadDocuments(true);
-    }, 2500);
-
-    return () => clearInterval(interval);
-  }, [documents]);
+  // Serialized non-overlapping poll strictly while any document is in-flight
+  const hasActiveProcessing = hasActiveDocumentProcessing(documents);
+  useEffect(() => {
+    if (!hasActiveProcessing) return undefined;
+    return createSerializedPoller({
+      intervalMs: 2500,
+      isEnabled: () => mountedRef.current && hasActiveProcessing,
+      task: (signal) => loadDocuments(true, signal),
+    });
+  }, [hasActiveProcessing, loadDocuments]);
 
   const handleRetry = async (id, e) => {
     e.stopPropagation();
@@ -114,7 +137,7 @@ export default function DocumentsPage() {
     .sort((a, b) => {
       if (sortBy === 'newest') return new Date(b.createdAt) - new Date(a.createdAt);
       if (sortBy === 'oldest') return new Date(a.createdAt) - new Date(b.createdAt);
-      if (sortBy === 'title') return (a.title || '').localeCompare(b.title || '');
+      if (sortBy === 'title') return (a.title || a.originalName || '').localeCompare(b.title || b.originalName || '');
       if (sortBy === 'risk') {
         const scoreA = a.riskScore ?? a.riskAnalysis?.overallRiskScore ?? 0;
         const scoreB = b.riskScore ?? b.riskAnalysis?.overallRiskScore ?? 0;
@@ -174,11 +197,15 @@ export default function DocumentsPage() {
                 onChange={(e) => setTypeFilter(e.target.value)}
               >
                 <option value="ALL">All Categories</option>
-                <option value="NDA">NDA</option>
-                <option value="Employment">Employment</option>
-                <option value="Master Services Agreement">Master Services Agreement</option>
-                <option value="Commercial Lease">Commercial Lease</option>
-                <option value="General">General</option>
+                <option value="confidentiality">Non-Disclosure (NDA)</option>
+                <option value="employment">Employment</option>
+                <option value="business">Business &amp; Services</option>
+                <option value="property">Property &amp; Lease</option>
+                <option value="corporate">Corporate &amp; Shareholder</option>
+                <option value="financial">Financial &amp; Loan</option>
+                <option value="digital">Digital &amp; Privacy</option>
+                <option value="legal">Judicial &amp; Legal</option>
+                <option value="other">Other</option>
               </select>
             </div>
 
@@ -225,6 +252,15 @@ export default function DocumentsPage() {
         {/* Repository Content */}
         {loading ? (
           <Spinner label="Loading contract repository…" />
+        ) : loadError ? (
+          <div className="card text-center" style={{ padding: 'var(--space-6)' }}>
+            <AlertCircle size={28} color="var(--color-danger)" style={{ margin: '0 auto 0.5rem' }} />
+            <div style={{ fontWeight: 600 }}>Unable to load documents</div>
+            <p className="text-sm muted mt-1">{loadError}</p>
+            <button type="button" className="btn btn-secondary btn-sm mt-3" onClick={() => loadDocuments(false)}>
+              Retry
+            </button>
+          </div>
         ) : filteredDocs.length === 0 ? (
           <div className="empty-state card">
             <h3>No documents match your filter criteria</h3>
@@ -273,11 +309,13 @@ export default function DocumentsPage() {
                         </span>
                       </td>
                       <td>
-                        {st === 'completed' ? (
+                        {st === 'completed' && doc.ragAvailable === true ? (
                           <span className="badge badge-success">Completed</span>
-                        ) : st === 'failed' ? (
+                        ) : ['failed', 'partially_processed', 'completed'].includes(st) ? (
                           <div className="flex-center gap-1" style={{ justifyContent: 'flex-start' }}>
-                            <span className="badge badge-danger">Failed</span>
+                            <span className={`badge ${st === 'failed' ? 'badge-danger' : 'badge-warning'}`}>
+                              {st === 'failed' ? 'Failed' : st === 'completed' ? 'Re-index required' : 'Partially processed'}
+                            </span>
                             <button
                               className="btn btn-secondary btn-xs flex-center gap-1"
                               title="Retry pipeline"
@@ -289,24 +327,7 @@ export default function DocumentsPage() {
                             </button>
                           </div>
                         ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: '120px' }}>
-                            <div className="flex-center gap-1" style={{ justifyContent: 'flex-start' }}>
-                              <Loader2 size={11} className="spin" color="var(--color-primary)" />
-                              <span className="badge badge-warning text-mono text-xs" style={{ textTransform: 'capitalize' }}>
-                                {getStageLabel(doc.processingStage)} {doc.processingProgress !== undefined && doc.processingProgress !== null ? `${doc.processingProgress}%` : ''}
-                              </span>
-                            </div>
-                            <div style={{ width: '100%', height: '4px', background: 'var(--color-border)', borderRadius: '2px', overflow: 'hidden' }}>
-                              <div
-                                style={{
-                                  width: `${Math.max(doc.processingProgress || 10, 10)}%`,
-                                  height: '100%',
-                                  background: 'var(--color-primary)',
-                                  transition: 'width 0.4s ease',
-                                }}
-                              />
-                            </div>
-                          </div>
+                          <ProcessingTracker compact document={doc} />
                         )}
                       </td>
                       <td>
@@ -373,11 +394,13 @@ export default function DocumentsPage() {
                         </span>
                       </div>
                       <div>
-                        {st === 'completed' ? (
+                        {st === 'completed' && doc.ragAvailable === true ? (
                           <span className="badge badge-success">Completed</span>
-                        ) : st === 'failed' ? (
+                        ) : ['failed', 'partially_processed', 'completed'].includes(st) ? (
                           <div className="flex-center gap-1" onClick={(e) => e.stopPropagation()}>
-                            <span className="badge badge-danger">Failed</span>
+                            <span className={`badge ${st === 'failed' ? 'badge-danger' : 'badge-warning'}`}>
+                              {st === 'failed' ? 'Failed' : st === 'completed' ? 'Re-index required' : 'Partially processed'}
+                            </span>
                             <button
                               className="btn btn-secondary btn-xs flex-center gap-1"
                               title="Retry pipeline"
@@ -392,7 +415,7 @@ export default function DocumentsPage() {
                           <div className="flex-center gap-1">
                             <Loader2 size={11} className="spin" color="var(--color-primary)" />
                             <span className="badge badge-warning text-mono text-xs" style={{ textTransform: 'capitalize' }}>
-                              {getStageLabel(doc.processingStage)} {doc.processingProgress !== undefined && doc.processingProgress !== null ? `${doc.processingProgress}%` : ''}
+                              {getStageLabel(doc.processingStage)}
                             </span>
                           </div>
                         )}
@@ -407,16 +430,7 @@ export default function DocumentsPage() {
                     </div>
 
                     {(st === 'processing' || st === 'pending') && (
-                      <div className="mt-2" style={{ width: '100%', height: '4px', background: 'var(--color-border)', borderRadius: '2px', overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${Math.max(doc.processingProgress || 10, 10)}%`,
-                            height: '100%',
-                            background: 'var(--color-primary)',
-                            transition: 'width 0.4s ease',
-                          }}
-                        />
-                      </div>
+                      <ProcessingTracker compact document={doc} />
                     )}
                   </div>
 

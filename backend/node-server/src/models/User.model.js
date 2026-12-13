@@ -46,8 +46,8 @@ const UserSchema = new mongoose.Schema(
 
     preferredLanguage: {
       type:    String,
-      enum:    ['english', 'hindi', 'gujarati'],
-      default: 'english',
+      enum:    ['auto', 'english', 'hindi', 'gujarati'],
+      default: 'auto',
     },
 
     lastLoginAt: {

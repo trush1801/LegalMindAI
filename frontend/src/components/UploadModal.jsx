@@ -1,26 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileUp, Upload, X } from 'lucide-react';
 import { documentAPI } from '../services/api';
-
-const DOCUMENT_TYPES = [
-  { value: 'business', label: 'Business Agreement (MSA, SOW, Vendor)' },
-  { value: 'employment', label: 'Employment Contract & Covenants' },
-  { value: 'confidentiality', label: 'Non-Disclosure Agreement (NDA)' },
-  { value: 'property', label: 'Property & Commercial Lease' },
-  { value: 'corporate', label: 'Corporate & Shareholder Agreement' },
-  { value: 'financial', label: 'Financial & Loan Agreement' },
-  { value: 'digital', label: 'Digital, Privacy & Terms of Service' },
-  { value: 'legal', label: 'Legal & Power of Attorney' },
-  { value: 'other', label: 'General / Other Agreement' },
-];
+import { DEFAULT_MAX_UPLOAD_MB, DOCUMENT_TYPES } from '../config/constants';
 
 export default function UploadModal({ isOpen, onClose, onSuccess }) {
   const [file, setFile] = useState(null);
-  const [documentType, setDocumentType] = useState('business');
+  const [documentType, setDocumentType] = useState('auto');
   const [title, setTitle] = useState('');
   const [isDragActive, setIsDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [maxUploadSizeMB, setMaxUploadSizeMB] = useState(DEFAULT_MAX_UPLOAD_MB);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setFile(null);
+      setTitle('');
+      setError('');
+      setIsDragActive(false);
+      return;
+    }
+    let active = true;
+    documentAPI.getTypes?.()
+      .then((res) => {
+        const limit = Number(res?.data?.data?.maxUploadSizeMB);
+        if (active && Number.isFinite(limit) && limit >= 5 && limit <= 100) {
+          setMaxUploadSizeMB(Math.floor(limit));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -32,6 +42,14 @@ export default function UploadModal({ isOpen, onClose, onSuccess }) {
       !selectedFile.name.toLowerCase().endsWith('.txt')
     ) {
       setError('Only PDF, DOCX, and TXT files are supported by the analysis engine.');
+      return;
+    }
+    if (selectedFile.size === 0) {
+      setError('Selected file is empty (0 bytes).');
+      return;
+    }
+    if (selectedFile.size > maxUploadSizeMB * 1024 * 1024) {
+      setError(`File exceeds the configured ${maxUploadSizeMB} MB upload limit.`);
       return;
     }
     setError('');
@@ -52,7 +70,7 @@ export default function UploadModal({ isOpen, onClose, onSuccess }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!file) {
-      setError('Please select a PDF or DOCX file to upload.');
+      setError('Please select a PDF, DOCX, or TXT file.');
       return;
     }
 
@@ -112,9 +130,9 @@ export default function UploadModal({ isOpen, onClose, onSuccess }) {
           <div>
             <h2 className="card-title flex-center gap-2">
               <FileUp size={18} color="var(--color-primary)" />
-              <span>Upload Agreement</span>
+              <span>Upload Document</span>
             </h2>
-            <div className="form-hint mt-2">Submit a contract for multi-stage AI extraction</div>
+            <div className="form-hint mt-2">Choose a PDF, DOCX, or TXT file.</div>
           </div>
           <button
             type="button"
@@ -164,7 +182,7 @@ export default function UploadModal({ isOpen, onClose, onSuccess }) {
               )}
             </div>
             <div className="form-hint" style={{ marginTop: '0.35rem' }}>
-              Standard PDF, DOCX, and TXT agreements up to 50MB · Multi-stage AI indexing
+              Standard PDF, DOCX, and TXT agreements up to {maxUploadSizeMB}MB · Multi-stage AI indexing
             </div>
           </div>
 

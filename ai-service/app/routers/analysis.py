@@ -37,10 +37,12 @@ class ChunkInput(BaseModel):
 
 
 class AnalysisRequest(BaseModel):
-    document_id:    str = Field(..., description="MongoDB document ID")
-    language_code:  str = Field(default="en")
-    chunks:         list[ChunkInput] = Field(..., min_length=1)
-    use_legal_bert: bool = Field(default=True, description="Enable Legal-BERT classification")
+    document_id:     str = Field(..., description="MongoDB document ID")
+    language_code:   str = Field(default="en")
+    chunks:          list[ChunkInput] = Field(..., min_length=1)
+    use_legal_bert:  bool = Field(default=True, description="Enable Legal-BERT classification")
+    category_id:     str | None = Field(default=None, description="Document category ID")
+    document_family: str = Field(default="contractual", description="contractual | judicial | legislative | litigation")
 
 
 class EntitySchema(BaseModel):
@@ -138,9 +140,17 @@ async def run_full_analysis(request: AnalysisRequest) -> FullAnalysisResponse:
     try:
         chunks = _to_processed_chunks(request.chunks)
 
-        ner_res: NERResult = extract_entities(chunks, request.document_id, request.language_code)
+        ner_res: NERResult = extract_entities(chunks, request.document_id, request.language_code, category_id=request.category_id)
         clause_res: ClauseResult = extract_clauses(
-            chunks, request.document_id, ner_res.entities, request.language_code, request.use_legal_bert
+            chunks=chunks,
+            document_id=request.document_id,
+            ner_entities=ner_res.entities,
+            language_code=request.language_code,
+            use_legal_bert=request.use_legal_bert,
+            category_id=request.category_id,
+            document_family=request.document_family,
+            ner_dates=ner_res.structured_dates,
+            ner_finances=ner_res.structured_finances,
         )
 
         return FullAnalysisResponse(
@@ -193,7 +203,13 @@ async def run_clauses(request: AnalysisRequest) -> ClauseResponse:
     try:
         chunks = _to_processed_chunks(request.chunks)
         res: ClauseResult = extract_clauses(
-            chunks, request.document_id, None, request.language_code, request.use_legal_bert
+            chunks=chunks,
+            document_id=request.document_id,
+            ner_entities=None,
+            language_code=request.language_code,
+            use_legal_bert=request.use_legal_bert,
+            category_id=request.category_id,
+            document_family=request.document_family,
         )
         return ClauseResponse(
             success=True,
@@ -215,7 +231,7 @@ async def list_clause_types():
 
 @router.get("/health")
 async def analysis_health():
-    from app.services.clause_service import _legal_bert_available
+    from app.services.inlegalbert_service import inlegalbert
     spacy_ok = False
     try:
         from app.services.ner_service import _get_nlp
@@ -223,10 +239,12 @@ async def analysis_health():
         spacy_ok = True
     except Exception:
         pass
+    nlp_health = inlegalbert.health()
     return {
         "status":           "operational",
         "spacy_loaded":     spacy_ok,
-        "legal_bert_loaded": _legal_bert_available is True,
+        "legal_bert_loaded": bool(nlp_health.get("model_loaded")),
+        "inlegalbert":      nlp_health,
         "clause_types":     CLAUSE_TYPES,
         "parts_complete":   ["01", "02", "03", "04", "05", "06", "07", "08"],
     }

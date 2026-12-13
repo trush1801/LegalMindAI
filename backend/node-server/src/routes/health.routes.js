@@ -7,11 +7,68 @@ const os       = require('os');
 const fs       = require('fs');
 const path     = require('path');
 const router   = express.Router();
-const { checkAIServiceHealth, chainTest, geminiProbe } = require('../services/aiService');
+const { checkAIServiceHealth, chainTest, geminiProbe, nlpModelHealth, qdrantHealth } = require('../services/aiService');
 const Document = require('../models/Document.model');
 const User     = require('../models/User.model');
 const AuditLog = require('../models/AuditLog.model');
 const config   = require('../config/env');
+const { protect } = require('../middleware/auth.middleware');
+const { adminOnly } = require('../middleware/role.middleware');
+const { renderPrometheusMetrics } = require('../services/metrics.service');
+
+function mapNlpStatus(rawStatus) {
+  if (rawStatus === 'completed' || rawStatus === 'ready') return 'healthy';
+  if (rawStatus === 'retry_wait') return 'degraded';
+  if (rawStatus === 'disabled') return 'not_applicable';
+  if (rawStatus === 'pending' || rawStatus === 'not_initialized' || rawStatus === 'running' || rawStatus === 'initializing') return 'not_configured';
+  return 'unavailable';
+}
+
+function mapHeadStatus(rawStatus, baseHealthy) {
+  if (rawStatus === 'completed') return 'healthy';
+  if (rawStatus === 'not_configured') return 'not_configured';
+  if (rawStatus === 'failed') return 'unavailable';
+  if (!baseHealthy) return 'unavailable';
+  return 'not_configured';
+}
+
+// ── GET /api/health/live (Liveness probe — zero DB/AI init) ──
+router.get('/live', (req, res) => {
+  res.status(200).json({
+    success: true,
+    status: 'alive',
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ── GET /api/health/ready (Readiness probe) ──────────────────
+router.get('/ready', async (req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  let aiReady = false;
+  try {
+    const ai = await checkAIServiceHealth();
+    aiReady = Boolean(ai?.success || ai?.status === 'operational' || ai?.status === 'healthy');
+  } catch {
+    aiReady = false;
+  }
+  const ready = dbReady && aiReady;
+  res.status(ready ? 200 : 503).json({
+    success: ready,
+    status: ready ? 'ready' : 'not_ready',
+    dependencies: {
+      mongodb: dbReady ? 'connected' : 'disconnected',
+      aiService: aiReady ? 'reachable' : 'unavailable',
+    },
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ── GET /api/health/metrics (Prometheus text exposition) ─────
+router.get('/metrics', protect, adminOnly, (req, res) => {
+  res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+  res.status(200).send(renderPrometheusMetrics());
+});
 
 // ── GET /api/health ─────────────────────────────────────
 router.get('/', (req, res) => {
@@ -33,19 +90,45 @@ router.get('/', (req, res) => {
 // ── GET /api/health/ai-service ───────────────────────────
 router.get('/ai-service', async (req, res) => {
   try {
-    const ai = await checkAIServiceHealth();
+    const [ai, nlp, qdrant, gemini] = await Promise.all([
+      checkAIServiceHealth(),
+      nlpModelHealth(),
+      qdrantHealth(),
+      geminiProbe(),
+    ]);
+    const baseReady = nlp?.lifecycle_state === 'ready' || nlp?.initialization_status === 'completed';
     res.json({
       success:    true,
       message:    'Express is running',
       ai_message: ai.message,
       ai_service: ai,
+      subsystems: {
+        fastapi: { status: ai?.success ? 'healthy' : 'unavailable' },
+        qdrant: { status: qdrant?.success ? 'healthy' : 'unavailable', mode: qdrant?.mode || null, collection: qdrant?.collection || null },
+        gemini: { status: gemini?.configured ? 'configured' : 'not_configured', configured: Boolean(gemini?.configured), model: gemini?.model || null },
+        inlegalbert: {
+          status: nlp?.enabled === false ? 'not_applicable' : mapNlpStatus(nlp?.lifecycle_state || nlp?.initialization_status),
+          lifecycleState: nlp?.lifecycle_state || nlp?.initialization_status || 'unavailable',
+          device: nlp?.device || null,
+          modelId: nlp?.model_id || null,
+        },
+        nerHead: { status: mapHeadStatus(nlp?.task_heads?.ner, baseReady) },
+        clauseHead: { status: mapHeadStatus(nlp?.task_heads?.clauses, baseReady) },
+      },
       timestamp:  new Date().toISOString(),
     });
-  } catch (error) {
+  } catch {
     res.status(503).json({
       success:  false,
       message:  'Express running — cannot reach AI service',
-      error:    error.message,
+      subsystems: {
+        fastapi: { status: 'unavailable' },
+        qdrant: { status: 'unavailable' },
+        gemini: { status: 'unavailable', configured: false },
+        inlegalbert: { status: 'unavailable' },
+        nerHead: { status: 'unavailable' },
+        clauseHead: { status: 'unavailable' },
+      },
       timestamp: new Date().toISOString(),
     });
   }
@@ -110,8 +193,8 @@ router.get('/chain-test', async (req, res) => {
   });
 });
 
-// ── GET /api/health/diagnostics ───────────────────────────
-router.get('/diagnostics', async (req, res) => {
+// ── GET /api/health/diagnostics (Admin Only) ──────────────
+router.get('/diagnostics', protect, adminOnly, async (req, res) => {
   try {
     const startTime = Date.now();
 
@@ -162,19 +245,65 @@ router.get('/diagnostics', async (req, res) => {
       AuditLog.countDocuments().catch(() => 0),
     ]);
 
-    // 5. AI Service & Gemini Safe Probe
+    // 5. AI Service & Subsystem Readiness (non-initializing, credential-safe)
     const aiStartTime = Date.now();
     let aiProbe = null;
     let geminiInfo = null;
+    let nlpInfo = null;
+    let qdrantInfo = null;
     let aiPingMs = null;
 
     try {
       aiProbe = await checkAIServiceHealth();
       aiPingMs = Date.now() - aiStartTime;
-      geminiInfo = await geminiProbe();
-    } catch (e) {
-      aiProbe = { success: false, message: e.message };
+      [geminiInfo, nlpInfo, qdrantInfo] = await Promise.all([
+        geminiProbe(),
+        nlpModelHealth(),
+        qdrantHealth(),
+      ]);
+    } catch {
+      aiProbe = { success: false };
     }
+
+    const baseReady = nlpInfo?.lifecycle_state === 'ready' || nlpInfo?.initialization_status === 'completed';
+    const subsystems = {
+      express: { status: 'healthy' },
+      mongodb: { status: dbStatus === 'connected' ? 'healthy' : dbStatus, pingMs: dbPingMs },
+      fastapi: { status: aiProbe?.success ? 'healthy' : 'unavailable', pingMs: aiPingMs },
+      qdrant: {
+        status: aiProbe?.success ? (qdrantInfo?.success ? 'healthy' : 'unavailable') : 'unavailable',
+        mode: qdrantInfo?.mode || null,
+        collection: qdrantInfo?.collection || null,
+      },
+      gemini: {
+        status: aiProbe?.success ? (geminiInfo?.configured ? 'configured' : 'not_configured') : 'unavailable',
+        configured: Boolean(geminiInfo?.configured),
+        model: geminiInfo?.model || null,
+      },
+      inlegalbert: {
+        status: !aiProbe?.success
+          ? 'unavailable'
+          : nlpInfo?.enabled === false
+          ? 'not_applicable'
+          : mapNlpStatus(nlpInfo?.lifecycle_state || nlpInfo?.initialization_status),
+        lifecycleState: nlpInfo?.lifecycle_state || nlpInfo?.initialization_status || 'unavailable',
+        device: nlpInfo?.device || null,
+        modelId: nlpInfo?.model_id || null,
+        baseRevision: nlpInfo?.base_revision || null,
+        retryCount: nlpInfo?.retry_count ?? 0,
+        failureCategory: nlpInfo?.failure_category || null,
+      },
+      nerHead: {
+        status: aiProbe?.success ? mapHeadStatus(nlpInfo?.task_heads?.ner, true) : 'unavailable',
+        rawStatus: nlpInfo?.task_heads?.ner || 'unavailable',
+        ready: Boolean(nlpInfo?.task_heads_ready?.ner || baseReady && nlpInfo?.task_heads?.ner === 'completed'),
+      },
+      clauseHead: {
+        status: aiProbe?.success ? mapHeadStatus(nlpInfo?.task_heads?.clauses, true) : 'unavailable',
+        rawStatus: nlpInfo?.task_heads?.clauses || 'unavailable',
+        ready: Boolean(nlpInfo?.task_heads_ready?.clauses || baseReady && nlpInfo?.task_heads?.clauses === 'completed'),
+      },
+    };
 
     res.status(200).json({
       success: true,
@@ -187,7 +316,7 @@ router.get('/diagnostics', async (req, res) => {
         processUptimeSec: Math.floor(process.uptime()),
         systemUptimeSec: Math.floor(os.uptime()),
         cpuCores: cpus.length,
-        cpuModel: cpus[0]?.model || 'Generic Processor',
+        cpuModel: cpus[0]?.model || 'Unknown',
         loadAverage: loadAvg,
         memory: {
           systemTotalMB: Math.round(totalMem / (1024 * 1024)),
@@ -199,9 +328,8 @@ router.get('/diagnostics', async (req, res) => {
       storage: {
         disk: diskMetrics,
         paths: {
-          storageDir: config.STORAGE_DIR,
-          faissDir:   config.FAISS_DIR,
-          reportsDir: config.REPORTS_DIR,
+          storageDir: config.STORAGE_DIR ? path.basename(config.STORAGE_DIR) : 'storage',
+          reportsDir: config.REPORTS_DIR ? path.basename(config.REPORTS_DIR) : 'reports',
         },
         records: {
           activeDocuments: docCount,
@@ -210,17 +338,20 @@ router.get('/diagnostics', async (req, res) => {
         },
       },
       database: {
-        engine: 'MongoDB v7.0.x',
+        engine: 'MongoDB',
         status: dbStatus,
         databaseName: mongoose.connection.name || 'legalmind',
         pingMs: dbPingMs,
       },
       aiService: {
-        url: config.AI_SERVICE_URL,
+        configured: Boolean(config.AI_SERVICE_URL),
         status: aiProbe?.success ? 'operational' : 'unreachable',
         pingMs: aiPingMs,
-        gemini: geminiInfo || { configured: false, status: 'unreachable' },
+        gemini: geminiInfo
+          ? { configured: Boolean(geminiInfo.configured), status: geminiInfo.status, model: geminiInfo.model }
+          : { configured: false, status: 'unavailable', model: null },
       },
+      subsystems,
     });
   } catch (error) {
     console.error('Diagnostics endpoint error:', error);

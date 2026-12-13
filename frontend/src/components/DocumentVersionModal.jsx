@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { documentAPI } from '../services/api';
+
+const DEFAULT_MAX_UPLOAD_MB = 25;
 
 export default function DocumentVersionModal({
   isOpen,
@@ -26,6 +28,21 @@ export default function DocumentVersionModal({
   const [selectedFile, setSelectedFile] = useState(null);
   const [versionComment, setVersionComment] = useState('');
   const [errorMsg, setErrorMsg] = useState(null);
+  const [maxUploadSizeMB, setMaxUploadSizeMB] = useState(DEFAULT_MAX_UPLOAD_MB);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    documentAPI.getTypes?.()
+      .then((res) => {
+        const limit = Number(res?.data?.data?.maxUploadSizeMB);
+        if (active && Number.isFinite(limit) && limit >= 5 && limit <= 100) {
+          setMaxUploadSizeMB(Math.floor(limit));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -33,15 +50,19 @@ export default function DocumentVersionModal({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate size (max 25MB)
-    if (file.size > 25 * 1024 * 1024) {
-      setErrorMsg('File exceeds 25 MB limit.');
-      return;
-    }
-
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (!['pdf', 'docx', 'txt'].includes(ext)) {
       setErrorMsg('Unsupported format. Only PDF, DOCX, and TXT are permitted.');
+      return;
+    }
+
+    if (file.size === 0) {
+      setErrorMsg('Selected file is empty (0 bytes).');
+      return;
+    }
+
+    if (file.size > maxUploadSizeMB * 1024 * 1024) {
+      setErrorMsg(`File exceeds the configured ${maxUploadSizeMB} MB upload limit.`);
       return;
     }
 
@@ -348,7 +369,7 @@ export default function DocumentVersionModal({
               <div style={{ display: 'grid', gap: '0.75rem' }}>
                 <div>
                   <label className="text-xs text-secondary" style={{ display: 'block', marginBottom: '4px', fontWeight: 600 }}>
-                    Select Revision Document (PDF, DOCX, TXT)
+                    Select Revision Document (PDF, DOCX, TXT · up to {maxUploadSizeMB} MB)
                   </label>
                   <input
                     type="file"

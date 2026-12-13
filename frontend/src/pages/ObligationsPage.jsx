@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   CalendarClock,
@@ -17,8 +17,15 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { documentAPI } from '../services/api';
+import { downloadBlobFile } from '../config/constants';
 import Spinner from '../components/Spinner';
 import UploadModal from '../components/UploadModal';
+import { createSerializedPoller } from '../utils/polling';
+import {
+  buildUpcomingObligationsParams,
+  classifyObligationDateKind,
+  resolvePortfolioSummary,
+} from '../utils/obligationsPagination';
 import '../styles/dashboard.css';
 
 const CATEGORY_MAP = {
@@ -36,14 +43,27 @@ export default function ObligationsPage() {
   const navigate = useNavigate();
 
   const [obligations, setObligations] = useState([]);
+  const [serverSummary, setServerSummary] = useState(null);
+  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1, hasNextPage: false, hasPrevPage: false });
   const [_reminders, setReminders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [processingCount, setProcessingCount] = useState(0);
+  const mountedRef = useRef(true);
+  const fetchGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedCertainty, setSelectedCertainty] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'timeline'
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
@@ -58,23 +78,44 @@ export default function ObligationsPage() {
   const [savingReminder, setSavingReminder] = useState(false);
   const [reminderError, setReminderError] = useState(null);
 
-  const fetchData = async (isPolling = false) => {
+  const fetchData = useCallback(async (isPolling = false, signal = undefined) => {
+    const reqGen = ++fetchGenRef.current;
     try {
       if (!isPolling) {
         setLoading(true);
       }
       setError(null);
 
+      const queryParams = buildUpcomingObligationsParams({
+        page,
+        limit,
+        category: selectedCategory,
+        certainty: selectedCertainty,
+        search,
+      });
+      const reqCfg = signal ? { signal } : {};
       const [obRes, remRes] = await Promise.all([
-        documentAPI.getUpcomingObligations(),
-        documentAPI.getAllReminders().catch(() => ({ data: { data: { reminders: [] } } })),
+        documentAPI.getUpcomingObligations(queryParams, reqCfg),
+        documentAPI.getAllReminders(reqCfg).catch(() => ({ data: { data: { reminders: [] } } })),
       ]);
+
+      if (!mountedRef.current || reqGen !== fetchGenRef.current) return;
 
       const rawObligations =
         obRes?.data?.data?.obligations ||
         obRes?.data?.obligations ||
         (Array.isArray(obRes?.data?.data) ? obRes.data.data : null) ||
         (Array.isArray(obRes?.data) ? obRes.data : []);
+
+      const nextSummary = obRes?.data?.data?.summary || obRes?.data?.summary || null;
+      const nextPagination = obRes?.data?.data?.pagination || obRes?.data?.pagination || {
+        page,
+        limit,
+        total: Array.isArray(rawObligations) ? rawObligations.length : 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPrevPage: false,
+      };
 
       const pCount =
         obRes?.data?.data?.processingCount ??
@@ -88,85 +129,62 @@ export default function ObligationsPage() {
         (Array.isArray(remRes?.data) ? remRes.data : []);
 
       setObligations(Array.isArray(rawObligations) ? rawObligations : []);
+      setServerSummary(nextSummary);
+      setPagination(nextPagination);
       setReminders(Array.isArray(rawReminders) ? rawReminders : []);
       setProcessingCount(typeof pCount === 'number' ? pCount : 0);
     } catch (err) {
+      if (!mountedRef.current || err?.raw?.name === 'CanceledError' || err?.raw?.code === 'ERR_CANCELED') return;
       console.error('Failed to load obligations portfolio:', err);
-      setError(err?.response?.data?.error?.message || err?.message || 'Unable to load obligations portfolio. Please refresh.');
-    } finally {
       if (!isPolling) {
+        setError(err?.response?.data?.error?.message || err?.message || 'Unable to load obligations portfolio. Please refresh.');
+      }
+    } finally {
+      if (mountedRef.current && !isPolling) {
         setLoading(false);
       }
     }
-  };
+  }, [page, limit, selectedCategory, selectedCertainty, search]);
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    const controller = new AbortController();
+    fetchData(false, controller.signal);
+    return () => controller.abort();
+  }, [fetchData]);
 
-  // Auto-poll when documents are actively processing in background
+  // Serialized non-overlapping poll while processingCount > 0 (stops cleanly once 0)
   useEffect(() => {
-    if (processingCount > 0) {
-      const timer = setTimeout(() => {
-        fetchData(true);
-      }, 3500);
-      return () => clearTimeout(timer);
-    }
-  }, [processingCount]);
+    if (processingCount <= 0) return undefined;
+    return createSerializedPoller({
+      intervalMs: 3500,
+      isEnabled: () => mountedRef.current && processingCount > 0,
+      task: (signal) => fetchData(true, signal),
+    });
+  }, [processingCount, fetchData]);
 
-  // Compute KPI metrics accurately
-  const totalCount = obligations.length;
-  const explicitCount = obligations.filter(
-    (o) => o.dateType === 'explicit_calendar' && o.certainty === 'EXPLICIT'
-  ).length;
-  const relativeCount = obligations.filter(
-    (o) => o.dateType === 'relative_duration' || o.certainty === 'RELATIVE' || (o.certainty === 'INFERRED' && o.dateType !== 'conditional_trigger')
-  ).length;
-  const conditionalCount = obligations.filter(
-    (o) => o.dateType === 'conditional_trigger' || o.certainty === 'CONDITIONAL' || o.certainty === 'UNCERTAIN'
-  ).length;
-  const activeReminderCount = obligations.filter((o) => Boolean(o.hasActiveReminder)).length;
+  // Portfolio-wide metrics over the complete filtered dataset (across all pages)
+  const {
+    total: totalCount,
+    explicitCount,
+    relativeCount,
+    conditionalCount,
+    activeReminderCount,
+  } = useMemo(() => resolvePortfolioSummary(serverSummary, obligations), [serverSummary, obligations]);
 
-  // Filtered dataset
   const filteredItems = useMemo(() => {
     return obligations.filter((item) => {
-      // Category filter
       if (selectedCategory !== 'ALL' && item.category !== selectedCategory) {
         return false;
       }
-      // Certainty / Classification filter
       if (selectedCertainty !== 'ALL') {
-        if (selectedCertainty === 'EXPLICIT') {
-          if (item.dateType !== 'explicit_calendar' || item.certainty !== 'EXPLICIT') {
-            return false;
-          }
-        } else if (selectedCertainty === 'INFERRED' || selectedCertainty === 'RELATIVE') {
-          if (item.dateType !== 'relative_duration' && item.certainty !== 'INFERRED' && item.certainty !== 'RELATIVE') {
-            return false;
-          }
-        } else if (selectedCertainty === 'UNCERTAIN' || selectedCertainty === 'CONDITIONAL') {
-          if (item.dateType !== 'conditional_trigger' && item.certainty !== 'CONDITIONAL' && item.certainty !== 'UNCERTAIN') {
-            return false;
-          }
-        }
-      }
-      // Search filter across title, document, dates, parties, action items and sections
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matchesTitle = (item.title || '').toLowerCase().includes(q);
-        const matchesDoc = (item.documentTitle || '').toLowerCase().includes(q);
-        const matchesPassage = (item.sourcePassage || item.supportingEvidence || '').toLowerCase().includes(q);
-        const matchesDate = (item.rawDateText || item.formattedDueDate || item.date || '').toLowerCase().includes(q);
-        const matchesParty = (item.party || item.boundParty || '').toLowerCase().includes(q);
-        const matchesAction = (item.actionRequired || item.action || '').toLowerCase().includes(q);
-        const matchesSection = (item.section || '').toLowerCase().includes(q);
-        if (!matchesTitle && !matchesDoc && !matchesPassage && !matchesDate && !matchesParty && !matchesAction && !matchesSection) {
-          return false;
-        }
+        const kind = classifyObligationDateKind(item);
+        if (selectedCertainty === 'EXPLICIT' && kind !== 'explicit') return false;
+        if ((selectedCertainty === 'INFERRED' || selectedCertainty === 'RELATIVE') && kind !== 'relative') return false;
+        if ((selectedCertainty === 'UNCERTAIN' || selectedCertainty === 'CONDITIONAL') && kind !== 'conditional') return false;
       }
       return true;
     });
-  }, [obligations, selectedCategory, selectedCertainty, search]);
+  }, [obligations, selectedCategory, selectedCertainty]);
 
   // Open modal
   const openReminderModal = (item) => {
@@ -190,10 +208,7 @@ export default function ObligationsPage() {
       setSavingReminder(true);
       setReminderError(null);
 
-      const isConditional =
-        selectedItemForReminder.dateType === 'conditional_trigger' ||
-        selectedItemForReminder.certainty === 'CONDITIONAL' ||
-        selectedItemForReminder.certainty === 'UNCERTAIN';
+      const isConditional = classifyObligationDateKind(selectedItemForReminder) === 'conditional';
 
       const offset = parseInt(offsetPreset, 10);
       let calculatedReminderDate = null;
@@ -253,14 +268,7 @@ export default function ObligationsPage() {
     try {
       const res = await documentAPI.downloadReminderIcs(docId, reminderId);
       const blob = new Blob([res.data], { type: 'text/calendar;charset=utf-8' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${title || 'contract-reminder'}.ics`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      downloadBlobFile(blob, `${title || 'contract-reminder'}.ics`);
     } catch {
       alert('Failed to download calendar invite.');
     }
@@ -377,7 +385,7 @@ export default function ObligationsPage() {
                 type="text"
                 placeholder="Search obligation, contract name, or date..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               />
             </div>
 
@@ -388,7 +396,7 @@ export default function ObligationsPage() {
                 className="input-select"
                 style={{ padding: '0.4rem 0.75rem', fontSize: 'var(--text-xs)' }}
                 value={selectedCertainty}
-                onChange={(e) => setSelectedCertainty(e.target.value)}
+                onChange={(e) => { setSelectedCertainty(e.target.value); setPage(1); }}
               >
                 <option value="ALL">All Categories ({totalCount})</option>
                 <option value="EXPLICIT">Explicit Dates Only ({explicitCount})</option>
@@ -436,7 +444,7 @@ export default function ObligationsPage() {
                     borderColor: active ? 'var(--color-primary)' : 'transparent',
                     background: active ? 'var(--color-surface-2)' : 'transparent',
                   }}
-                  onClick={() => setSelectedCategory(key)}
+                  onClick={() => { setSelectedCategory(key); setPage(1); }}
                 >
                   {label}
                 </button>
@@ -610,7 +618,7 @@ export default function ObligationsPage() {
                           </div>
                         ) : (
                           <div className="flex items-center gap-2">
-                            {item.dateType === 'conditional_trigger' || item.certainty === 'CONDITIONAL' ? (
+                            {classifyObligationDateKind(item) === 'conditional' ? (
                               <>
                                 <span className="badge badge-neutral text-xs" style={{ background: 'var(--color-surface-2)', color: 'var(--color-text-secondary)' }}>
                                   Suggested: Event-Triggered
@@ -624,7 +632,7 @@ export default function ObligationsPage() {
                                   <span>Configure Policy Reminder</span>
                                 </button>
                               </>
-                            ) : item.dateType === 'relative_duration' ? (
+                            ) : classifyObligationDateKind(item) === 'relative' ? (
                               <>
                                 <span className="badge badge-neutral text-xs" style={{ background: 'var(--color-surface-2)', color: 'var(--color-text-secondary)' }}>
                                   Suggested: Relative Horizon
@@ -765,7 +773,7 @@ export default function ObligationsPage() {
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
-                        {item.dateType === 'conditional_trigger' || item.certainty === 'CONDITIONAL' ? (
+                        {classifyObligationDateKind(item) === 'conditional' ? (
                           <>
                             <span className="badge badge-neutral text-xs" style={{ background: 'var(--color-surface-2)', color: 'var(--color-text-secondary)' }}>
                               Suggested: Event-Triggered
@@ -779,7 +787,7 @@ export default function ObligationsPage() {
                               <span>Configure Policy Reminder</span>
                             </button>
                           </>
-                        ) : item.dateType === 'relative_duration' ? (
+                        ) : classifyObligationDateKind(item) === 'relative' ? (
                           <>
                             <span className="badge badge-neutral text-xs" style={{ background: 'var(--color-surface-2)', color: 'var(--color-text-secondary)' }}>
                               Suggested: Relative Horizon
@@ -823,6 +831,46 @@ export default function ObligationsPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {filteredItems.length > 0 && pagination && (
+          <div
+            className="card mt-4 flex items-center justify-between flex-wrap gap-3"
+            style={{ padding: 'var(--space-3) var(--space-4)' }}
+          >
+            <div className="text-xs muted text-mono">
+              Page {pagination.page || page} of {pagination.totalPages || 1} &bull; {pagination.total ?? filteredItems.length} obligations total
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Obligations per page"
+                className="input-select"
+                style={{ padding: '0.25rem 0.5rem', fontSize: 'var(--text-xs)' }}
+                value={limit}
+                onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}
+              >
+                <option value={10}>10 / page</option>
+                <option value={20}>20 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm text-xs"
+                disabled={!(pagination.hasPrevPage) && page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm text-xs"
+                disabled={!pagination.hasNextPage}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
 

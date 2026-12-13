@@ -50,12 +50,13 @@ class LanguageDetectResponse(BaseModel):
     document_id: str
     detected_language: str
     language_name: str
-    confidence: float
+    confidence: float | None
     is_supported: bool
     script: str
-    detection_method: str
-    processing_note: str
-    raw_scores: list
+    primary_language: str
+    detected_languages: list[str]
+    is_mixed_language: bool
+    detection_status: str
     prepared_text: str | None = None
     success: bool = True
 
@@ -113,9 +114,10 @@ async def detect_document_language(
             confidence=result.confidence,
             is_supported=result.is_supported,
             script=result.script,
-            detection_method=result.detection_method,
-            processing_note=result.processing_note,
-            raw_scores=result.raw_scores,
+            primary_language=result.detected_language,
+            detected_languages=result.detected_languages,
+            is_mixed_language=len(result.detected_languages) > 1,
+            detection_status=result.detection_status,
             prepared_text=prepared_text,
             success=True,
         )

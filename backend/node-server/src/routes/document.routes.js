@@ -3,7 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth.middleware');
-const { requireDocumentOwnership } = require('../middleware/ownership.middleware');
+const { requireDocumentOwnership, requireDocumentsOwnership } = require('../middleware/ownership.middleware');
 const { uploadSingle, requireFile } = require('../middleware/upload.middleware');
 const {
   uploadDocument,
@@ -15,7 +15,9 @@ const {
   listDocumentTypes,
   chatWithDocument,
   getChatHistory,
+  createChatConversation,
   streamDocumentFile,
+  streamDocumentPage,
   uploadDocumentVersion,
   listDocumentVersions,
   compareDocumentsHandler,
@@ -29,6 +31,9 @@ const {
   getUserActivityFeedHandler,
   getUpcomingUserObligationsHandler,
 } = require('../controllers/document.controller');
+
+const { recordProgress, streamProgress } = require('../services/processingProgress');
+router.post('/internal/processing-progress', recordProgress);
 
 // All document routes require authentication
 router.use(protect);
@@ -51,7 +56,7 @@ router.get('/obligations/upcoming', getUpcomingUserObligationsHandler);
 
 // ── Comparison Route (Base vs Target) ─────────────────────────────────────────
 // GET /api/documents/:baseId/compare/:targetId
-router.get('/:baseId/compare/:targetId', compareDocumentsHandler);
+router.get('/:baseId/compare/:targetId', requireDocumentsOwnership('baseId', 'targetId'), compareDocumentsHandler);
 
 // ── Single-document routes (ownership enforced) ───────────────────────────────
 // IMPORTANT: /types and /upload must be declared BEFORE /:id routes
@@ -74,6 +79,7 @@ router.delete('/:id/reminders/:reminderId', requireDocumentOwnership, deleteDocu
 router.get('/:id/reminders/:reminderId/ics', requireDocumentOwnership, downloadReminderIcsHandler);
 
 // GET /api/documents/:id/status  — must come before GET /:id
+router.get('/:id/processing-events', requireDocumentOwnership, streamProgress);
 router.get('/:id/status', requireDocumentOwnership, getDocumentStatus);
 
 // POST /api/documents/:id/retry — re-triggers analysis pipeline
@@ -81,6 +87,7 @@ router.post('/:id/retry', requireDocumentOwnership, retryDocument);
 
 // GET /api/documents/:id/file — streams original or extracted document
 router.get('/:id/file', requireDocumentOwnership, streamDocumentFile);
+router.get('/:id/pages/:page/image', requireDocumentOwnership, streamDocumentPage);
 
 // GET /api/documents/:id
 router.get('/:id', requireDocumentOwnership, getDocument);
@@ -90,6 +97,7 @@ router.delete('/:id', requireDocumentOwnership, removeDocument);
 
 // Part 11 — Document Q&A (RAG)
 router.post('/:id/chat', requireDocumentOwnership, chatWithDocument);
+router.post('/:id/chat/conversations', requireDocumentOwnership, createChatConversation);
 router.get('/:id/chat', requireDocumentOwnership, getChatHistory);
 router.get('/:id/chat-history', requireDocumentOwnership, getChatHistory);
 

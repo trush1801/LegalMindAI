@@ -1,0 +1,211 @@
+{
+  "category_id": "legal",
+  "display_name": "Legal & Power of Attorney",
+  "aliases": [
+    "power of attorney",
+    "poa",
+    "affidavit",
+    "legal notice",
+    "settlement"
+  ],
+  "detection_keywords": {
+    "en": [
+      "power of attorney",
+      "attorney-in-fact",
+      "affidavit",
+      "legal notice",
+      "deponent"
+    ],
+    "hi": [
+      "मुख्तारनामा",
+      "शपथपत्र",
+      "कानूनी नोटिस"
+    ],
+    "gu": [
+      "મુખત્યારનામું",
+      "સોગંદનામું",
+      "કાનૂની નોટિસ"
+    ]
+  },
+  "clause_taxonomy": {
+    "authority": [
+      "power of attorney",
+      "authority",
+      "attorney-in-fact"
+    ],
+    "revocation": [
+      "revocation",
+      "irrevocable",
+      "expiry"
+    ],
+    "execution": [
+      "signature",
+      "witness",
+      "notary",
+      "verification"
+    ]
+  },
+  "required_provisions": [
+    "principal identity",
+    "attorney identity",
+    "scope of authority",
+    "term and expiry",
+    "revocation",
+    "signatures",
+    "witnesses and notarization",
+    "verification or attestation",
+    "notice sender and recipient",
+    "response deadline"
+  ],
+  "date_duration_labels": {
+    "duration": "authority term",
+    "notice": "response deadline",
+    "cure": "compliance period"
+  },
+  "party_role_labels": [
+    "Principal",
+    "Attorney",
+    "Deponent",
+    "Sender",
+    "Addressee"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "power of attorney",
+      "note": "Execution, stamping, and registration requirements depend on the instrument and jurisdiction.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "LEGAL_IRREVOCABLE_POA",
+      "name": "Irrevocable power of attorney",
+      "applies_to_clause_types": [
+        "authority",
+        "power_of_attorney"
+      ],
+      "patterns": [
+        "(?i)irrevocable power of attorney",
+        "(?i)irrevocably authori[sz]e.{0,80}(?:sell|mortgage|operate bank)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Principal",
+      "description_template": "The authority is described as irrevocable or grants broad asset powers.",
+      "impact_template": "The principal may have limited ability to withdraw authority over significant assets.",
+      "recommendation_template": "Narrow the authority, define its term and triggers, and state a revocation process.",
+      "confidence": 0.84,
+      "risk_type": "irrevocable_authority",
+      "exclusions": [
+        "\\bnot (?:an? )?irrevocable\\b"
+      ]
+    },
+    {
+      "id": "LEGAL_NO_POA_EXPIRY",
+      "name": "No defined power-of-attorney term",
+      "applies_to_clause_types": [
+        "authority",
+        "power_of_attorney"
+      ],
+      "patterns": [
+        "(?i)power of attorney.{0,100}(?:without expiry|no expiry|until revoked)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Principal",
+      "description_template": "The instrument does not provide a clear expiry date or event.",
+      "impact_template": "Authority may remain active longer than intended.",
+      "recommendation_template": "Set an expiry date or objective termination event and clarify revocation steps.",
+      "confidence": 0.75,
+      "risk_type": "authority_term",
+      "exclusions": [
+        "\\b(?:if|unless)\\b.{0,50}\\bno expiry\\b"
+      ]
+    },
+    {
+      "id": "LEGAL_UNLIMITED_ASSET_POWER",
+      "name": "Broad authority over property or accounts",
+      "applies_to_clause_types": [
+        "authority",
+        "power_of_attorney"
+      ],
+      "patterns": [
+        "(?i)authority to (?:sell|mortgage|charge).{0,100}(?:any property|all immovable property)",
+        "(?i)operate any bank account without limit"
+      ],
+      "severity": "CRITICAL",
+      "weight": 9,
+      "party_perspective": "Principal",
+      "description_template": "The instrument grants broad power over property or financial accounts.",
+      "impact_template": "The attorney may make high-impact asset decisions on the principal's behalf.",
+      "recommendation_template": "Limit assets, transaction values, purposes, and duration; require accounting and approval safeguards.",
+      "confidence": 0.84
+    },
+    {
+      "id": "LEGAL_NO_REVOCATION",
+      "name": "No revocation mechanism detected",
+      "applies_to_clause_types": [
+        "authority",
+        "power_of_attorney"
+      ],
+      "patterns": [],
+      "missing_when_all_text_lacks": [
+        "revoke",
+        "revocation",
+        "withdraw authority",
+        "withdraw the grant",
+        "cancel this power",
+        "authority may be terminated",
+        "प्राधिकार वापस",
+        "અધિકાર પાછો"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Principal",
+      "description_template": "No process for revoking the granted authority was detected.",
+      "impact_template": "The principal may lack a clear process to end the agent's authority.",
+      "recommendation_template": "State how revocation is made, delivered, and recorded, subject to legal formalities.",
+      "confidence": 0.55,
+      "risk_type": "revocation_process",
+      "relevance": [
+        "\\bpower of attorney\\b|मुख्तारनामा|પાવર ઓફ એટર્ની"
+      ]
+    },
+    {
+      "id": "LEGAL_UNCLEAR_REMEDIES",
+      "version": "2.0",
+      "name": "Remedies deferred or undefined",
+      "risk_type": "undefined_remedies",
+      "applies_to_clause_types": [
+        "liability",
+        "dispute_resolution",
+        "remedies"
+      ],
+      "patterns": [
+        "\\b(?:remedies|relief)\\b.{0,65}\\b(?:to be agreed|determined later|at the sole discretion)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "Both parties",
+      "description_template": "The parties may disagree on available contractual redress.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "State available remedies, exclusions, and the escalation procedure."
+    },
+    {
+      "id": "LEGAL_RESTRICTIVE_ASSIGNMENT",
+      "version": "2.0",
+      "name": "One-sided assignment restriction",
+      "risk_type": "restrictive_assignment",
+      "applies_to_clause_types": [
+        "assignment"
+      ],
+      "patterns": [
+        "\\b(?:may not|shall not|must not) assign\\b.{0,95}\\b(?:may freely assign|may assign without consent)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "Unknown",
+      "description_template": "Consent restrictions may apply differently to the parties.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Make assignment conditions clear and specify objective consent standards."
+    }
+  ]
+}

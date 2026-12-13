@@ -12,4 +12,18 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('lucide-react')) return 'vendor-icons';
+          if (id.includes('axios')) return 'vendor-axios';
+          if (id.includes('react-router')) return 'vendor-router';
+          if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+          return 'vendor-misc';
+        },
+      },
+    },
+  },
 });

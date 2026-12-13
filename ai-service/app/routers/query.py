@@ -1,68 +1,60 @@
-# ai-service/app/routers/query.py
+"""Internal, bounded document assistant API."""
 
-from typing import Any, Dict
+import asyncio
+import logging
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
+from app.config.settings import settings
 from app.middleware.auth import require_internal_api_key
-from app.services.graph_service import run_agent_graph
+from app.services.agent_schemas import AgentRequest, Intent
+from app.services.graph_service import limited_response, run_agent_graph
 from app.services.query_service import analyze_query
+from typing import get_args
 
-router = APIRouter(
-    prefix="/query",
-    tags=["Query & RAG"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-
-
-class AskQueryRequest(BaseModel):
-    document_id: str = Field(..., min_length=1)
-    query: str = Field(..., min_length=1)
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/query", dependencies=[Depends(require_internal_api_key)])
+_MAX_BODY_BYTES = 320_000
 
 
 @router.post("/router-test")
-async def test_langgraph_router(req: AskQueryRequest) -> Dict[str, Any]:
-    """
-    Part 12A + 12B test endpoint.
-    Runs: Analyzer → Path Router → FAISS retrieve → Evidence Checker → Safe | Gemini stub.
-    """
-    try:
-        result = run_agent_graph(req.document_id, req.query)
-        return {"success": True, "data": result}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Graph execution failed: {e}") from e
-
-
 @router.post("/ask")
-async def ask_question(req: AskQueryRequest) -> Dict[str, Any]:
-    """
-    Primary ask endpoint — same graph as router-test.
-    Part 12C will replace the Gemini stub with real generation.
-    """
+async def ask_question(request: Request):
+    body = bytearray()
+    async for part in request.stream():
+        if len(body) + len(part) > _MAX_BODY_BYTES:
+            raise HTTPException(413, "Document assistant context exceeds its request limit.")
+        body.extend(part)
     try:
-        result = run_agent_graph(req.document_id, req.query)
-        return {"success": True, "data": result}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"RAG processing failed: {e}") from e
+        req = AgentRequest.model_validate_json(body)
+    except ValidationError:
+        # Avoid echoing a rejected document excerpt or history entry in error details.
+        raise HTTPException(422, "Invalid document assistant payload or authorization scope.") from None
+    try:
+        result = await asyncio.wait_for(
+            run_in_threadpool(run_agent_graph, req.document_id, req.user_id, req.index_id,
+                              req.expected_chunk_count, req.query, request=req),
+            timeout=settings.RAG_ANSWER_TIMEOUT_SECONDS + 0.5,
+        )
+    except TimeoutError:
+        result = limited_response(req, "GRAPH_DEADLINE")
+    except Exception as exc:
+        logger.error("document_assistant_failed type=%s", type(exc).__name__)
+        raise HTTPException(503, "Document analysis is temporarily unavailable.") from None
+    return {"success": True, "data": result}
 
 
 @router.get("/categories")
-async def list_categories() -> Dict[str, Any]:
-    return {
-        "success": True,
-        "data": {
-            "intents": ["risk", "clause", "summary", "date", "general"],
-            "routes": ["RAG Path", "Risk Path", "Summary Path"],
-            "evidence_gate": True,
-        },
-    }
+def list_categories():
+    return {"success": True, "data": {
+        "intents": get_args(Intent),
+        "routes": ["RAG Path", "Risk Path", "Summary Path", "Clause Path", "Multi-agent Path"],
+        "evidence_gate": True,
+    }}
+
 
 @router.get("/health")
-async def query_health() -> Dict[str, Any]:
-    return {
-        "status": "healthy",
-        "service": "LangGraph Router + Evidence Checker + Gemini + Citation Validator",
-        "parts_complete": ["12A", "12B", "12C", "12D"],
-        "analyzer_smoke": analyze_query("what is the risk of early termination"),
-    }
+def query_health():
+    return {"status": "healthy", "analyzer_smoke": analyze_query("what is the risk of early termination")}

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 import { documentAPI, reportAPI } from '../services/api';
+import { downloadBlobFile } from '../config/constants';
 import Spinner from '../components/Spinner';
 
 export default function ReportsPage() {
@@ -42,7 +43,7 @@ export default function ReportsPage() {
       setReports(Array.isArray(rawReports) ? rawReports : []);
       const safeDocs = Array.isArray(rawDocs) ? rawDocs : [];
       const docs = safeDocs.filter(
-        (d) => (d.processingStatus || d.status) === 'completed'
+        (d) => ['completed', 'partially_processed'].includes(d.processingStatus || d.status) && Boolean(d.analysis)
       );
       setDocuments(docs);
     } catch (err) {
@@ -63,13 +64,7 @@ export default function ReportsPage() {
       const reportId = report._id || report.reportId || report.id;
       const res = await reportAPI.download(reportId);
       const blob = new Blob([res.data], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', report.fileName || report.documentName || `LegalMind_Report_${reportId}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      downloadBlobFile(blob, report.fileName || report.documentName || `LegalMind_Report_${reportId}.pdf`);
     } catch (err) {
       alert(err.message || 'Failed to download PDF report');
     }

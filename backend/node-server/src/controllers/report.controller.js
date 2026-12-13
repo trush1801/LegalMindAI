@@ -6,7 +6,11 @@ const fs = require('fs');
 exports.generateReport = async function generateReport(req, res, next) {
   try {
     const { id } = req.params;
-    const result = await reportService.generateDocumentReport(id, req.user._id);
+    const language = req.body?.language;
+    if (language !== undefined && !['en', 'hi', 'gu'].includes(language)) {
+      return res.status(400).json({ success: false, error: { message: 'Unsupported report language.' } });
+    }
+    const result = await reportService.generateDocumentReport(id, req.user._id, language, req.user.role);
     res.status(201).json({ success: true, data: result });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ success: false, error: { message: err.message } });

@@ -4,11 +4,15 @@
 const app       = require('./app');
 const connectDB = require('./config/database');
 const config    = require('./config/env');
+const { startWorkerLoop, stopWorkerLoop } = require('./services/processingJob.service');
+const { startReminderDispatcher, stopReminderDispatcher } = require('./services/reminderDispatcher.service');
 
 const startServer = async () => {
   await connectDB();
+  await startWorkerLoop();
+  startReminderDispatcher();
 
-  app.listen(config.PORT, () => {
+  const server = app.listen(config.PORT, () => {
     console.log('');
     console.log('⚖️  ================================');
     console.log('   LegalMind AI — Express Backend');
@@ -20,6 +24,14 @@ const startServer = async () => {
     console.log('⚖️  ================================');
     console.log('');
   });
+
+  const shutdown = () => {
+    stopWorkerLoop();
+    stopReminderDispatcher();
+    server.close(() => process.exit(0));
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 };
 
 startServer().catch((err) => {

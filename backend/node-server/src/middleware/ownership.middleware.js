@@ -94,4 +94,74 @@ const requireDocumentOwnership = async (req, res, next) => {
   }
 };
 
-module.exports = { requireDocumentOwnership };
+const checkSingleDocumentOwnership = async (req, documentId) => {
+  if (!documentId || documentId === 'undefined' || documentId === 'null' || !mongoose.Types.ObjectId.isValid(documentId)) {
+    return { ok: false, status: 400, code: 'INVALID_ID', message: 'Invalid document ID format.' };
+  }
+
+  const document = await Document.findById(documentId);
+  if (!document) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Document not found.' };
+  }
+
+  if (req.user.role === 'admin') {
+    const ownerId = document.userId.toString();
+    const userId  = req.user._id.toString();
+    if (ownerId !== userId) {
+      try {
+        const { logAuditEvent } = require('../services/audit.service');
+        logAuditEvent({
+          action:     'ADMIN_DOCUMENT_ACCESS',
+          actor:      { _id: req.user._id, email: req.user.email, role: req.user.role },
+          targetType: 'document',
+          targetId:   document._id,
+          status:     'warning',
+          details: {
+            ownerId,
+            documentTitle: document.title || document.originalName,
+            accessRoute:   req.originalUrl || req.url,
+            method:        req.method,
+          },
+          req,
+        });
+      } catch {}
+    }
+    return { ok: true, document };
+  }
+
+  const ownerId = document.userId.toString();
+  const userId  = req.user._id.toString();
+  if (ownerId !== userId) {
+    return { ok: false, status: 403, code: 'FORBIDDEN', message: 'Access denied.' };
+  }
+  return { ok: true, document };
+};
+
+const requireDocumentsOwnership = (...paramNames) => async (req, res, next) => {
+  try {
+    const docs = [];
+    for (const paramName of paramNames) {
+      const outcome = await checkSingleDocumentOwnership(req, req.params[paramName]);
+      if (!outcome.ok) {
+        return res.status(outcome.status).json({
+          success: false,
+          error: { code: outcome.code, message: outcome.message },
+        });
+      }
+      docs.push(outcome.document);
+    }
+    req.documents = docs;
+    if (docs.length === 1) req.document = docs[0];
+    next();
+  } catch (err) {
+    if (err.name === 'CastError') {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid document ID format.' },
+      });
+    }
+    next(err);
+  }
+};
+
+module.exports = { requireDocumentOwnership, requireDocumentsOwnership };

@@ -1,87 +1,99 @@
-# ============================================================
-# Health Routes — FastAPI AI Service
-# ============================================================
-# pyrefly: ignore [missing-import]
-from fastapi import APIRouter
-from datetime import datetime
+"""Liveness is process-only. Readiness verifies the vector stack."""
+
+import logging
+from importlib import import_module
+
+from fastapi import APIRouter, Depends, Response
+from fastapi.responses import JSONResponse
+
 from app.config.settings import settings
-import os
+from app.middleware.auth import require_internal_api_key
+from app.services.inlegalbert_service import inlegalbert
+from app.services.embedding_service import get_embedding_service
+from app.services.vector_service import get_vector_service
+from app.services.ocr_service import OCRError, installed_languages
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+internal = [Depends(require_internal_api_key)]
 
 
-# ── GET /health ───────────────────────────────────────────
 @router.get("/")
-async def health_check():
-    return {
-        "success":   True,
-        "service":   settings.APP_NAME,
-        "message":   "AI Service Running",
-        "version":   settings.APP_VERSION,
-        "timestamp": datetime.utcnow().isoformat(),
-    }
+def health_check():
+    return {"success": True, "service": settings.APP_NAME, "version": settings.APP_VERSION}
 
 
-# ── GET /health/chain-test ────────────────────────────────
-@router.get("/chain-test")
-async def chain_test():
-    return {
-        "success": True,
-        "service": settings.APP_NAME,
-        "message": "AI Service Running — chain test successful",
-        "version": settings.APP_VERSION,
-        "timestamp": datetime.utcnow().isoformat(),
-        "details": {
-            "faiss_path_exists":  os.path.exists(settings.FAISS_INDEX_PATH),
-            "upload_dir_exists":  os.path.exists(settings.UPLOAD_DIR),
-            "gemini_configured":  bool(settings.GEMINI_API_KEY),
-            "chain":              "React → Express → FastAPI ✅",
-        },
-    }
+@router.get("/nlp-model", dependencies=internal)
+def nlp_model_health():
+    return inlegalbert.health()
 
 
-# ── GET /health/status ────────────────────────────────────
-@router.get("/status")
-async def detailed_status():
-    return {
-        "success":   True,
-        "service":   settings.APP_NAME,
-        "version":   settings.APP_VERSION,
-        "timestamp": datetime.utcnow().isoformat(),
-        "components": {
-            "fastapi":    {"status": "running"},
-            "gemini":     {"status": "configured" if settings.GEMINI_API_KEY else "not configured", "note": "Part 12"},
-            "faiss":      {"status": "ready", "path": settings.FAISS_INDEX_PATH, "note": "Part 10"},
-            "storage":    {"status": "ready", "path": settings.UPLOAD_DIR,       "note": "Part 04"},
-            "ocr":        {"status": "pending", "note": "Part 06"},
-            "nlp":        {"status": "pending", "note": "Part 08"},
-            "langgraph":  {"status": "pending", "note": "Part 12"},
-        },
-    }
+@router.get("/chain-test", dependencies=internal)
+def chain_test():
+    return health_check()
 
 
-# ── GET /health/gemini-probe ──────────────────────────────
-@router.get("/gemini-probe")
-async def gemini_probe():
-    key = settings.GEMINI_API_KEY
-    if not key:
-        return {
-            "success":    False,
-            "configured": False,
-            "status":     "not_configured",
-            "message":    "Gemini API key is not configured in environment.",
-            "provider":   "Google Gemini",
-            "masked_key": None,
-        }
+@router.get("/gemini-probe", dependencies=internal)
+def gemini_probe():
+    configured = bool(settings.GEMINI_API_KEY.strip() and settings.GEMINI_MODEL.strip())
+    return {"success": configured, "configured": configured,
+            "status": "configured" if configured else "not_configured", "model": settings.GEMINI_MODEL}
 
-    masked = f"{key[:6]}...{key[-4:]}" if len(key) >= 12 else "****"
 
-    return {
-        "success":    True,
-        "configured": True,
-        "status":     "operational",
-        "provider":   "Google Gemini API",
-        "masked_key": masked,
-        "model":      "gemini-1.5-pro",
-        "timestamp":  datetime.utcnow().isoformat(),
-    }
+@router.get("/qdrant", dependencies=internal)
+def qdrant_health() -> Response:
+    try:
+        get_vector_service().ensure_collection(refresh=True)
+        return JSONResponse(status_code=200, content={
+            "success": True,
+            "status": "healthy",
+            "mode": settings.QDRANT_MODE,
+            "collection": settings.QDRANT_COLLECTION,
+        })
+    except Exception as exc:
+        logger.warning("Qdrant health check failed (%s)", type(exc).__name__)
+        return JSONResponse(status_code=503, content={
+            "success": False,
+            "status": "unavailable",
+            "mode": settings.QDRANT_MODE,
+            "collection": settings.QDRANT_COLLECTION,
+        })
+
+
+@router.get("/status", dependencies=internal)
+@router.get("/ready", dependencies=internal)
+def readiness() -> Response:
+    checks = {}
+    for module in ("fastapi", "langgraph", "google.genai", "pymupdf", "docx", "PIL"):
+        try:
+            import_module(module)
+            checks[module] = True
+        except Exception as exc:
+            logger.warning("Readiness import failed for %s (%s)", module, type(exc).__name__)
+            checks[module] = False
+
+    checks["internal_auth"] = bool(settings.INTERNAL_API_KEY)
+    checks["gemini_generation_configured"] = gemini_probe()["configured"]
+    for name, check in (
+        ("qdrant_collection", lambda: get_vector_service().ensure_collection(refresh=True)),
+        ("embedding_provider", lambda: get_embedding_service().embed_query("LegalMind readiness probe.")),
+    ):
+        try:
+            check()
+            checks[name] = True
+        except Exception as exc:
+            logger.warning("Readiness check %s failed (%s)", name, type(exc).__name__)
+            checks[name] = False
+
+    ready = all(checks.values())
+    try:
+        ocr_ready = settings.OCR_ENGINE == "tesseract" and set(settings.OCR_LANGUAGES.split("+")) <= installed_languages()
+    except OCRError:
+        ocr_ready = False
+    return JSONResponse(status_code=200 if ready else 503, content={
+        "success": ready, "checks": checks, "ocr_ready": ocr_ready,
+        "embedding_model": settings.EMBEDDING_MODEL, "embedding_dimension": settings.EMBEDDING_DIMENSION,
+        "vector_provider": settings.VECTOR_DB_PROVIDER, "vector_mode": settings.QDRANT_MODE,
+        "vector_collection": settings.QDRANT_COLLECTION,
+        "inlegalbert": inlegalbert.health(),
+    })

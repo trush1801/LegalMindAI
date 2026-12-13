@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
-  Clock,
   Columns,
   Download,
   GitBranch,
   Globe,
   History,
   Layers,
-  Loader2,
   MessageSquare,
   RefreshCw,
-  RotateCcw,
   ShieldAlert,
 } from 'lucide-react';
 
@@ -26,8 +22,13 @@ import DocumentCompareWorkspace from '../components/DocumentCompareWorkspace';
 import Spinner from '../components/Spinner';
 
 import { documentAPI, reportAPI } from '../services/api';
+import { normalizeEvidence } from '../utils/evidence';
+import { STORAGE_KEYS, downloadBlobFile } from '../config/constants';
 
 const isValidObjectId = (val) => Boolean(val && typeof val === 'string' && /^[0-9a-fA-F]{24}$/.test(val));
+
+import ProcessingTracker from '../components/ProcessingTracker';
+import { streamProcessingStatus } from '../services/api';
 
 export default function DocumentDetailPage() {
   const { id } = useParams();
@@ -55,19 +56,25 @@ export default function DocumentDetailPage() {
   // Split-pane layout modes: 'split-50' | 'split-40-60' | 'split-60-40' | 'focus-doc' | 'focus-intel'
   const [splitMode, setSplitMode] = useState(() => {
     try {
-      return localStorage.getItem('legalmind_split_mode') || 'split-50';
+      const stored = localStorage.getItem(STORAGE_KEYS.SPLIT_MODE);
+      if (stored) return stored;
+      const pref = localStorage.getItem(STORAGE_KEYS.DEFAULT_SPLIT_RATIO);
+      if (pref === '40/60') return 'split-40-60';
+      if (pref === '60/40') return 'split-60-40';
+      return 'split-50';
     } catch {
       return 'split-50';
     }
   });
 
   // Evidence targeting state
-  const [activeEvidence, setActiveEvidence] = useState(null);
+  const location = useLocation();
+  const [activeEvidence, setActiveEvidence] = useState(() => normalizeEvidence(location.state?.citation));
 
   const setAndStoreSplitMode = (mode) => {
     setSplitMode(mode);
     try {
-      localStorage.setItem('legalmind_split_mode', mode);
+      localStorage.setItem(STORAGE_KEYS.SPLIT_MODE, mode);
     } catch {
       // storage unavailable
     }
@@ -155,59 +162,56 @@ export default function DocumentDetailPage() {
     loadAllDocuments();
   }, [loadData, loadVersions, loadAllDocuments]);
 
-  // Polling while processing
   const processingState = docRecord?.processingStatus || docRecord?.status;
+  const [processingConnection, setProcessingConnection] = useState('connecting');
   useEffect(() => {
-    if (!isValidObjectId(id) || !docRecord || processingState === 'completed' || processingState === 'failed') return;
-
-    const interval = setInterval(async () => {
-      try {
-        const statusRes = await documentAPI.getStatus(id);
-        const statusData = statusRes?.data?.data || statusRes?.data || {};
-        const nextStatus = statusData.processingStatus || statusData.status;
-
-        // Update live stage and progress in local state
-        setDocRecord((prev) =>
-          prev
-            ? {
-                ...prev,
-                processingStatus:     nextStatus,
-                processingStage:      statusData.processingStage || prev.processingStage,
-                processingProgress:   statusData.processingProgress !== undefined ? statusData.processingProgress : prev.processingProgress,
-                processingDurationMs: statusData.processingDurationMs || prev.processingDurationMs,
-                processingError:      statusData.processingError || prev.processingError,
-              }
-            : prev
-        );
-
-        if (nextStatus === 'completed' || nextStatus === 'failed') {
-          clearInterval(interval);
-          loadData();
-        }
-      } catch (err) {
-        console.error('Status check error:', err);
+    if (!isValidObjectId(id) || !['pending', 'uploaded', 'queued', 'processing', 'retrying'].includes(processingState)) return;
+    const controller = new AbortController();
+    let timer;
+    let stamp = 0;
+    let terminal = false;
+    const accept = (status) => {
+      if (controller.signal.aborted || terminal || status.documentId !== id) return;
+      const updated = Date.parse(status.updatedAt) || 0;
+      if (updated && updated <= stamp) return;
+      stamp = updated;
+      setProcessingConnection('connected');
+      setDocRecord((prev) => prev ? { ...prev, ...status } : prev);
+      if (['completed', 'partially_processed', 'failed'].includes(status.processingStatus)) {
+        terminal = true;
+        loadData();
       }
-    }, 2000);
+    };
+    const connect = async () => {
+      try { await streamProcessingStatus(id, controller.signal, accept); }
+      catch { if (!controller.signal.aborted) setProcessingConnection('offline'); }
+      if (controller.signal.aborted || terminal) return;
+      try { accept((await documentAPI.getStatus(id)).data?.data || {}); }
+      catch { if (!controller.signal.aborted) setProcessingConnection('offline'); }
+      if (!controller.signal.aborted && !terminal) timer = setTimeout(connect, 3500);
+    };
+    void connect();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [id, processingState, loadData]);
 
-    return () => clearInterval(interval);
-  }, [id, docRecord, processingState, loadData]);
-
-  const handleRetryPipeline = async () => {
+  const handleRetryPipeline = async (options) => {
     try {
       setIsRetrying(true);
-      const res = await documentAPI.retry(id);
+      const res = await documentAPI.retry(id, options);
       const updated = res?.data?.data;
       if (updated) {
         setDocRecord((prev) => ({
           ...prev,
+          ...updated,
           processingStatus:   updated.processingStatus,
           processingStage:    updated.processingStage,
           processingProgress: updated.processingProgress,
           retryCount:         updated.retryCount,
           processingError:    null,
+          ragAvailable:       false,
         }));
       }
-      setTimeout(loadData, 1000);
+
     } catch (err) {
       alert(err.message || 'Failed to restart document analysis pipeline');
     } finally {
@@ -215,8 +219,10 @@ export default function DocumentDetailPage() {
     }
   };
 
-  const handleSelectEvidence = (evidence) => {
-    setActiveEvidence(evidence);
+  const handleSelectEvidence = (evidenceOrText, fallbackPage = null) => {
+    const normalized = normalizeEvidence(evidenceOrText, fallbackPage);
+    if (!normalized) return;
+    setActiveEvidence({ ...normalized });
     // If the document pane was hidden, open 50/50 split so user sees source
     if (splitMode === 'focus-intel') {
       setAndStoreSplitMode('split-50');
@@ -236,14 +242,7 @@ export default function DocumentDetailPage() {
       const reportId = report.reportId || report.id || report._id;
       const dlRes = await reportAPI.download(reportId);
       const blob = new Blob([dlRes.data], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = window.document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', report.fileName || `audit_report_${id}.pdf`);
-      window.document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      downloadBlobFile(blob, report.fileName || `audit_report_${id}.pdf`);
     } catch (err) {
       alert(err.message || 'Failed to generate PDF audit report');
     } finally {
@@ -344,6 +343,8 @@ export default function DocumentDetailPage() {
   }
 
   const docStatus = docRecord.processingStatus || docRecord.status || 'pending';
+  const ragReady = docRecord.ragAvailable === true;
+  const needsRetry = ['failed', 'partially_processed'].includes(docStatus) || (docStatus === 'completed' && !ragReady);
   const clauses = analysis?.clauses || [];
 
   return (
@@ -369,14 +370,14 @@ export default function DocumentDetailPage() {
               </span>
               <span
                 className={`badge ${
-                  docStatus === 'completed'
+                  ragReady
                     ? 'badge-success'
                     : docStatus === 'failed'
                     ? 'badge-danger'
                     : 'badge-warning'
                 } text-mono`}
               >
-                {docStatus.toUpperCase()}
+                {docStatus === 'completed' && !ragReady ? 'RE-INDEX REQUIRED' : docStatus.replaceAll('_', ' ').toUpperCase()}
               </span>
             </div>
 
@@ -493,6 +494,7 @@ export default function DocumentDetailPage() {
             <button
               className="btn btn-secondary btn-sm flex-center gap-2"
               onClick={() => navigate('/chat', { state: { documentId: id } })}
+              disabled={!ragReady}
               title="Query contract with conversational RAG assistant"
             >
               <MessageSquare size={13} />
@@ -502,7 +504,7 @@ export default function DocumentDetailPage() {
             <button
               className="btn btn-primary btn-sm flex-center gap-2"
               onClick={handleGeneratePDF}
-              disabled={generatingReport || docStatus !== 'completed'}
+              disabled={generatingReport || !analysis || ['pending', 'processing'].includes(docStatus)}
               title="Download executive audit report as PDF"
             >
               <Download size={13} />
@@ -523,120 +525,9 @@ export default function DocumentDetailPage() {
           />
         ) : (
           <>
-            {/* 5-Stage Ingestion Pipeline Banner */}
-            {(docStatus === 'processing' || docStatus === 'pending') && (
-              <div
-                className="card mb-4"
-                style={{
-                  background: 'var(--color-surface)',
-                  border: '1px solid var(--color-border)',
-                  borderLeft: '4px solid var(--color-primary)',
-                  padding: 'var(--space-4)',
-                }}
-              >
-                <div className="flex-center justify-between mb-3" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <div className="flex-center gap-2">
-                    <Loader2 size={16} className="spin" color="var(--color-primary)" />
-                    <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
-                      AI Document Reasoning Pipeline Active
-                    </span>
-                    <span className="badge badge-warning text-mono text-xs">
-                      {docRecord.processingStage ? docRecord.processingStage.toUpperCase() : 'QUEUED'} (
-                      {docRecord.processingProgress !== undefined && docRecord.processingProgress !== null ? docRecord.processingProgress : 15}%)
-                    </span>
-                  </div>
-                  <div className="text-xs text-mono muted">
-                    Real-time telemetry stream active · Auto-refreshing
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div style={{ width: '100%', height: '6px', background: 'var(--color-surface-2)', borderRadius: '3px', overflow: 'hidden', marginBottom: '1rem' }}>
-                  <div
-                    style={{
-                      width: `${Math.max(docRecord.processingProgress || 15, 10)}%`,
-                      height: '100%',
-                      background: 'var(--color-primary)',
-                      transition: 'width 0.4s ease',
-                    }}
-                  />
-                </div>
-
-                {/* 5 Sequential Stage Chips */}
-                <div className="grid-5" style={{ gap: '0.5rem' }}>
-                  {[
-                    { key: 'queued', label: '1. Ingestion Queue', desc: 'SHA-256 & sanitize' },
-                    { key: 'extracting', label: '2. Docling OCR', desc: 'Hierarchy extraction' },
-                    { key: 'classifying', label: '3. Legal-BERT', desc: 'Clause classification' },
-                    { key: 'analyzing', label: '4. Risk Engine', desc: '10-Category scoring' },
-                    { key: 'indexing', label: '5. Vector Index', desc: 'FAISS embeddings' },
-                  ].map((stage, idx) => {
-                    const stageOrder = ['queued', 'extracting', 'classifying', 'analyzing', 'indexing', 'completed'];
-                    const currentIdx = stageOrder.indexOf(docRecord.processingStage || 'queued');
-                    const isDone = currentIdx > idx;
-                    const isCurrent = currentIdx === idx;
-
-                    return (
-                      <div
-                        key={stage.key}
-                        style={{
-                          padding: '0.5rem 0.65rem',
-                          borderRadius: 'var(--radius-sm)',
-                          border: isCurrent ? '1px solid var(--color-primary)' : '1px solid var(--color-border)',
-                          background: isCurrent ? 'var(--color-surface-2)' : 'var(--color-surface)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '2px',
-                        }}
-                      >
-                        <div className="flex-center gap-1" style={{ justifyContent: 'space-between' }}>
-                          <span style={{ fontSize: '11px', fontWeight: isCurrent ? 700 : 500 }}>
-                            {stage.label}
-                          </span>
-                          {isDone ? (
-                            <CheckCircle2 size={12} color="var(--color-success)" />
-                          ) : isCurrent ? (
-                            <Loader2 size={11} className="spin" color="var(--color-primary)" />
-                          ) : (
-                            <Clock size={11} color="var(--color-text-muted)" />
-                          )}
-                        </div>
-                        <span className="text-mono" style={{ fontSize: '9px', color: 'var(--color-text-muted)' }}>
-                          {stage.desc}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Failed Pipeline Alert Banner */}
-            {docStatus === 'failed' && (
-              <div
-                className="alert alert-danger flex-center justify-between mb-4"
-                style={{ padding: 'var(--space-3) var(--space-4)' }}
-              >
-                <div className="flex-center gap-2">
-                  <AlertTriangle size={18} />
-                  <div>
-                    <strong>Analysis Failed:</strong>{' '}
-                    <span>{docRecord.processingError || 'An error occurred during OCR extraction, model inference, or FAISS vector indexing.'}</span>
-                    {docRecord.retryCount > 0 && (
-                      <span className="text-xs text-mono ml-2 muted">(Retry count: {docRecord.retryCount})</span>
-                    )}
-                  </div>
-                </div>
-                <button
-                  className="btn btn-secondary btn-sm flex-center gap-2"
-                  disabled={isRetrying}
-                  onClick={handleRetryPipeline}
-                >
-                  <RotateCcw size={13} className={isRetrying ? 'spin' : ''} />
-                  <span>{isRetrying ? 'Restarting…' : 'Retry Ingestion Pipeline'}</span>
-                </button>
-              </div>
-            )}
+            <ProcessingTracker key={id} document={docRecord} metadata={metadata} analysis={analysis} risk={risk}
+              retrying={isRetrying} connection={processingConnection}
+              onRetry={needsRetry ? () => handleRetryPipeline() : undefined} />
 
             {/* Split-Pane Document Intelligence Grid */}
             <div className={`workspace-split-grid ${splitMode}`}>

@@ -17,6 +17,9 @@ Supported Categories:
 import re
 import logging
 from dataclasses import dataclass, asdict
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -314,4 +317,191 @@ def classify_document(full_text: str, title_hint: str = "", declared_type: str =
         confidence=0.50,
         evidence="General contractual terminology detected without distinctive category markers",
     )
+
+
+def classify_unified_document(
+    chunks: list[Any],
+    document_id: str,
+    *,
+    original_name: str = "",
+    declared_type: str = "",
+) -> tuple[dict[str, Any], Any]:
+    """Single canonical document classification unifying taxonomy, registry, filename hint, and profile."""
+    from app.services.category_registry import detect_category, load_categories, resolve_category
+    from app.services.document_profiles import analyze_profile
+
+    full_text = "\n".join(
+        chunk.text if hasattr(chunk, "text") else str(chunk.get("text", ""))
+        for chunk in (chunks or [])
+    )
+    opening_lines = full_text[:1500].splitlines()
+    source_title = next((line.strip() for line in opening_lines if 6 <= len(line.strip()) <= 160), "")
+    headings = list(dict.fromkeys(
+        str(getattr(chunk, "section_title", None) or getattr(chunk, "section", None) or "").strip()
+        for chunk in (chunks or [])
+        if str(getattr(chunk, "section_title", None) or getattr(chunk, "section", None) or "").strip()
+    ))
+    filename_stem = Path(original_name).stem.replace("_", " ").replace("-", " ").strip() if original_name else ""
+    clean_declared = "" if (declared_type or "").strip().casefold() in {"", "other", "unknown"} else declared_type.strip()
+
+    categories = load_categories()
+
+    # ── Stage 1: Contractual Taxonomy + Registry Signals (content + headings weighted above filename)
+    try:
+        clf_res = classify_document(
+            full_text=full_text,
+            title_hint=source_title or filename_stem,
+            declared_type=clean_declared,
+        )
+        clf_method = "unified_taxonomy_and_profile"
+    except Exception as exc:
+        logger.warning("Classification fallback activated (%s)", type(exc).__name__)
+        clf_res = fallback_classify(title_hint=source_title or filename_stem, declared_type=clean_declared)
+        clf_method = "unified_fallback"
+
+    detected_reg_id, reg_confidence, reg_hits = detect_category(
+        full_text,
+        title=source_title,
+        headings=headings,
+        filename_hint=filename_stem,
+    )
+    clf_cat_id = resolve_category(clf_res.primary_category) or resolve_category(clf_res.subtype)
+    # Content-derived registry signal takes precedence when strongly supported; combine with subtype match
+    if detected_reg_id == "general_other" and clf_cat_id and clf_cat_id != "general_other" and clf_res.confidence >= 0.72:
+        detected_id = clf_cat_id
+        detected_conf = float(clf_res.confidence)
+    elif reg_confidence >= clf_res.confidence or detected_reg_id != "general_other":
+        detected_id = detected_reg_id
+        detected_conf = float(reg_confidence)
+    else:
+        detected_id = clf_cat_id or "general_other"
+        detected_conf = float(clf_res.confidence)
+
+    # Check if filename alone suggests a conflicting category against strong text detection
+    warnings: list[str] = []
+    if filename_stem and detected_conf >= 0.70:
+        fn_cat, fn_conf, _ = detect_category("", title="", filename_hint=filename_stem)
+        if fn_cat == "general_other":
+            resolved_fn = resolve_category(filename_stem)
+            if resolved_fn and resolved_fn != "general_other":
+                fn_cat, fn_conf = resolved_fn, 0.55
+        if fn_cat != "general_other" and fn_conf >= 0.50 and fn_cat != detected_id:
+            warnings.append(
+                f"Uploaded filename hint suggests '{categories[fn_cat]['display_name']}', "
+                f"which conflicts with detected document content ('{categories[detected_id]['display_name']}')."
+            )
+
+    user_selected_id = resolve_category(clean_declared)
+    if user_selected_id and user_selected_id != detected_id and detected_conf >= 0.75:
+        warnings.append(
+            "Category confidence is high or the selected category differs from the detected category; review classification."
+        )
+    if detected_conf < 0.55 and not user_selected_id:
+        warnings.append(
+            "Category confidence is low or the selected category differs from the detected category; review classification."
+        )
+
+    # ── Stage 2: Structural Document Family Profile (executed once) ──
+    provisional_selected_id = user_selected_id or detected_id
+    provisional_selected = categories.get(provisional_selected_id, categories["general_other"])
+    profile = analyze_profile(chunks, document_id, provisional_selected)
+
+    final_selected_id = provisional_selected_id
+    if not profile.contract_analysis:
+        # Non-contractual families (judicial, legislative, litigation, instruments, adaptive) are authoritative over contract taxonomy
+        final_category_id = profile.family
+        selected_meta = {
+            "category_id": profile.family,
+            "display_name": profile.category,
+        }
+        detected_meta = {
+            "category_id": profile.family,
+            "display_name": profile.category,
+        }
+        primary_category = profile.category
+        detected_primary_category = profile.category
+        subtype = profile.subtype or profile.category
+        related_type = profile.profile or ""
+        final_conf = 0.90 if profile.classification_evidence else (0.30 if profile.family == "adaptive" else 0.75)
+        evidence_summary = (
+            "; ".join(ev.original_text[:120] for ev in profile.classification_evidence[:3])
+            or clf_res.evidence
+        )
+        clf_method = f"unified_{profile.family}_profile"
+        warnings = list(dict.fromkeys([*warnings, *(profile.limitations or [])]))
+    else:
+        # Contractual family: honor NDA profile detection unless Employment NDA applies
+        if (
+            profile.classification_evidence
+            and profile.category == "Non-Disclosure Agreement (NDA)"
+            and detected_id != "employment"
+        ):
+            final_selected_id = "confidentiality"
+            detected_id = "confidentiality"
+            detected_conf = max(detected_conf, 0.88)
+
+        selected_meta = categories.get(final_selected_id, categories["general_other"])
+        detected_meta = categories.get(detected_id, categories["general_other"])
+        final_category_id = selected_meta["category_id"]
+        primary_category = selected_meta["display_name"]
+        detected_primary_category = detected_meta["display_name"]
+        # Keep taxonomy subtype when aligned with selected category; otherwise use profile subtype or category display name
+        if profile.subtype and (
+            resolve_category(profile.category) == final_category_id
+            or final_category_id in {"confidentiality", "business", "property", "employment", "financial", "corporate", "digital"}
+        ):
+            subtype = profile.subtype
+        elif resolve_category(clf_res.subtype) == final_category_id or final_category_id == clf_cat_id:
+            subtype = clf_res.subtype
+        else:
+            subtype = selected_meta["display_name"]
+        related_type = clf_res.related_type if final_category_id == clf_cat_id else "Category-specific agreement"
+        final_conf = round(max(detected_conf, clf_res.confidence if final_category_id == clf_cat_id else 0.0), 4)
+        evidence_parts = []
+        if reg_hits:
+            evidence_parts.append(f"Registry terms: {', '.join(reg_hits[:6])}")
+        if clf_res.evidence:
+            evidence_parts.append(clf_res.evidence)
+        if headings:
+            evidence_parts.append(f"Headings: {', '.join(headings[:4])}")
+        if filename_stem:
+            evidence_parts.append(f"Filename hint: {filename_stem}")
+        evidence_summary = " | ".join(evidence_parts) if evidence_parts else clf_res.evidence
+
+    classification_evidence_list = [
+        ev.model_dump() if hasattr(ev, "model_dump") else ev
+        for ev in (profile.classification_evidence or [])
+    ]
+
+    detected_cat_id = profile.family if not profile.contract_analysis else detected_meta["category_id"]
+    result = {
+        # Unified immutable fields
+        "primary_category": primary_category,
+        "detected_primary_category": detected_primary_category,
+        "category_id": final_category_id,
+        "detected_category_id": detected_cat_id,
+        "subtype": subtype,
+        "related_type": related_type,
+        "document_family": profile.family,
+        "profile_analysis": profile.model_dump(),
+        "classification_confidence": final_conf if profile.contract_analysis or profile.classification_evidence else None,
+        "classification_evidence": {
+            "summary": evidence_summary,
+            "registry_hits": reg_hits,
+            "source_spans": classification_evidence_list,
+            "headings_sampled": headings[:8],
+            "filename_hint": filename_stem or None,
+        },
+        "classification_method": clf_method,
+        "classification_immutable": True,
+        # Backward-compatible keys expected by Express & historical schemas
+        "selected_category": selected_meta["display_name"],
+        "detected_category": detected_meta["display_name"],
+        "confidence": final_conf if profile.contract_analysis else None,
+        "category_confidence": detected_conf if profile.contract_analysis else final_conf,
+        "evidence": evidence_summary,
+        "warnings": list(dict.fromkeys(warnings)),
+    }
+    return result, profile
+
 

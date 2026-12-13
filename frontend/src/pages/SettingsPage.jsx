@@ -15,6 +15,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { authAPI } from '../services/api';
+import {
+  MIN_PASSWORD_LENGTH,
+  STORAGE_KEYS,
+  SUPPORTED_LANGUAGES,
+  normalizePreferredLanguage,
+} from '../config/constants';
 import '../styles/dashboard.css';
 
 export default function SettingsPage() {
@@ -23,7 +29,7 @@ export default function SettingsPage() {
 
   // Profile Form state
   const [name, setName] = useState(user?.name || '');
-  const [preferredLanguage, setPreferredLanguage] = useState(user?.preferredLanguage || 'english');
+  const [preferredLanguage, setPreferredLanguage] = useState(() => normalizePreferredLanguage(user?.preferredLanguage));
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(null);
   const [profileError, setProfileError] = useState(null);
@@ -46,7 +52,7 @@ export default function SettingsPage() {
   // Workspace Preferences state
   const [defaultSplitRatio, setDefaultSplitRatio] = useState(() => {
     try {
-      return localStorage.getItem('legalmind_default_split_ratio') || '50/50';
+      return localStorage.getItem(STORAGE_KEYS.DEFAULT_SPLIT_RATIO) || '50/50';
     } catch {
       return '50/50';
     }
@@ -80,8 +86,8 @@ export default function SettingsPage() {
       setPasswordError('New passwords do not match.');
       return;
     }
-    if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters long.');
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setPasswordError(`New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`);
       return;
     }
 
@@ -106,7 +112,7 @@ export default function SettingsPage() {
   const handleSplitRatioChange = (ratio) => {
     setDefaultSplitRatio(ratio);
     try {
-      localStorage.setItem('legalmind_default_split_ratio', ratio);
+      localStorage.setItem(STORAGE_KEYS.DEFAULT_SPLIT_RATIO, ratio);
     } catch {
       // ignore
     }
@@ -211,11 +217,11 @@ export default function SettingsPage() {
                   <select
                     className="form-input"
                     value={preferredLanguage}
-                    onChange={(e) => setPreferredLanguage(e.target.value)}
+                    onChange={(e) => setPreferredLanguage(normalizePreferredLanguage(e.target.value))}
                   >
-                    <option value="english">English (Default)</option>
-                    <option value="hindi">Hindi (हिंदी)</option>
-                    <option value="gujarati">Gujarati (ગુજરાતી)</option>
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.value} value={lang.value}>{lang.label}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -306,14 +312,14 @@ export default function SettingsPage() {
               </div>
 
               <p className="text-sm text-secondary mb-3">
-                Permanently purge your account, uploaded legal agreements, clause analysis findings, FAISS vector embeddings, and chat histories. This action is irreversible.
+                Permanently purge your account, uploaded legal agreements, clause analysis findings, Qdrant embeddings, and chat histories. This action is irreversible.
               </p>
 
               <div className="card mb-4" style={{ background: 'var(--color-surface-2)', padding: 'var(--space-3)', fontSize: 'var(--text-xs)' }}>
                 <div className="flex items-start gap-2">
                   <Info size={15} className="mt-0.5 flex-shrink-0" color="var(--color-text-secondary)" />
                   <div className="text-secondary">
-                    <strong>Honest Retention Notice:</strong> Customer document payloads, PDF reports, and FAISS vector indices are permanently removed from filesystem storage and MongoDB immediately. Anonymized operational audit events are retained strictly for regulatory security compliance.
+                    <strong>Honest Retention Notice:</strong> Account deletion removes current application records and document vectors. Operational audit records follow the platform retention policy.
                   </div>
                 </div>
               </div>

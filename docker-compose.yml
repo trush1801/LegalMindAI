@@ -1,6 +1,6 @@
 # ============================================================
 # LegalMind AI — Docker Compose
-# Runs: MongoDB + Mongo Express (Admin UI)
+# Runs: MongoDB, Mongo Express (Admin UI), and Qdrant
 # ============================================================
 
 version: '3.8'
@@ -47,8 +47,18 @@ services:
     networks:
       - legalmind_network
 
+  qdrant:
+    image: qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
 volumes:
   mongo_data:
+    driver: local
+  qdrant_data:
     driver: local
 
 networks:

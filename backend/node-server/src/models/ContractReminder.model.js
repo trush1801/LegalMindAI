@@ -64,14 +64,39 @@ const ContractReminderSchema = new mongoose.Schema(
     },
     notificationChannel: {
       type:    String,
-      enum:    ['in_app', 'email', 'calendar_ics'],
+      enum:    ['in_app', 'email', 'calendar_ics', 'calendar'],
       default: 'in_app',
     },
     status: {
       type:    String,
-      enum:    ['scheduled', 'active', 'dismissed', 'completed'],
+      enum:    ['scheduled', 'active', 'processing', 'delivered', 'failed', 'cancelled', 'dismissed', 'completed'],
       default: 'scheduled',
       index:   true,
+    },
+    attemptCount: {
+      type:    Number,
+      default: 0,
+      min:     0,
+    },
+    lastAttemptAt: {
+      type:    Date,
+      default: null,
+    },
+    nextAttemptAt: {
+      type:    Date,
+      default: null,
+    },
+    deliveredAt: {
+      type:    Date,
+      default: null,
+    },
+    errorMessage: {
+      type:    String,
+      default: null,
+    },
+    idempotencyKey: {
+      type:    String,
+      default: null,
     },
     notes: {
       type:      String,

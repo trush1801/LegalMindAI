@@ -1,0 +1,256 @@
+{
+  "category_id": "confidentiality",
+  "display_name": "Non-Disclosure Agreement (NDA)",
+  "aliases": [
+    "nda",
+    "non-disclosure",
+    "non disclosure agreement",
+    "confidentiality agreement"
+  ],
+  "detection_keywords": {
+    "en": [
+      "non-disclosure agreement",
+      "mutual nda",
+      "confidential information",
+      "disclosing party"
+    ],
+    "hi": [
+      "गोपनीयता समझौता",
+      "गोपनीय जानकारी"
+    ],
+    "gu": [
+      "ગોપનીયતા કરાર",
+      "ગુપ્ત માહિતી"
+    ]
+  },
+  "clause_taxonomy": {
+    "confidentiality": [
+      "confidential information",
+      "non-disclosure",
+      "trade secret"
+    ],
+    "term": [
+      "term",
+      "survival",
+      "expiry"
+    ],
+    "return_deletion": [
+      "return",
+      "destroy",
+      "delete"
+    ],
+    "remedies": [
+      "injunction",
+      "damages",
+      "remedies"
+    ],
+    "disclosure": [
+      "required by law",
+      "court order",
+      "legal disclosure"
+    ]
+  },
+  "required_provisions": [
+    "confidential information definition",
+    "standard exclusions",
+    "permitted purpose",
+    "term and survival",
+    "return or destruction",
+    "remedies",
+    "legal disclosure carve-out",
+    "mutuality"
+  ],
+  "date_duration_labels": {
+    "duration": "confidentiality term",
+    "notice": "notice period",
+    "cure": "cure period"
+  },
+  "party_role_labels": [
+    "Disclosing Party",
+    "Receiving Party"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "confidential information",
+      "note": "Check protection against applicable contract and data-protection law.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "NDA_PERPETUAL",
+      "name": "Perpetual confidentiality term",
+      "applies_to_clause_types": [
+        "confidentiality"
+      ],
+      "patterns": [
+        "(?i)(?:perpetual|indefinitely|in perpetuity|without time limit).{0,80}(?:confidential|obligation)",
+        "अनिश्चित काल तक",
+        "सदैव गोपनीयता"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Receiving Party",
+      "description_template": "Confidentiality continues without a defined end date.",
+      "impact_template": "The obligation can continue even after information loses its confidential character.",
+      "recommendation_template": "Set a reasonable survival period and preserve longer protection only for trade secrets.",
+      "confidence": 0.82,
+      "exclusions": [
+        "\\b(?:only|solely).{0,35}\\btrade secrets\\b",
+        "\\b(?:not|never) perpetual\\b"
+      ]
+    },
+    {
+      "id": "NDA_ONE_WAY",
+      "name": "One-way confidentiality obligations",
+      "applies_to_clause_types": [
+        "confidentiality"
+      ],
+      "patterns": [
+        "(?i)receiving party(?: alone)? shall.{0,100}confidential information"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Receiving Party",
+      "description_template": "The confidentiality duty is imposed on the receiving party only.",
+      "impact_template": "Information shared in the other direction may receive no contractual protection.",
+      "recommendation_template": "Make obligations mutual if both parties will disclose protected information.",
+      "confidence": 0.7,
+      "requires": [
+        "\\breceiving party alone\\b|\\bonly the receiving party\\b|केवल प्राप्तकर्ता पक्ष"
+      ],
+      "exclusions": [
+        "\\b(?:each|both) part(?:y|ies)\\b"
+      ]
+    },
+    {
+      "id": "NDA_BROAD_DEFINITION",
+      "name": "Overbroad confidential information definition",
+      "applies_to_clause_types": [
+        "confidentiality",
+        "definition"
+      ],
+      "patterns": [
+        "(?i)all information disclosed.{0,80}(?:whether marked or not|regardless of form)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Receiving Party",
+      "description_template": "The definition may treat all disclosed information as confidential without meaningful limits.",
+      "impact_template": "The recipient may struggle to distinguish protected information from public or independently developed material.",
+      "recommendation_template": "Add exclusions for public, previously known, independently developed, and lawfully received information.",
+      "confidence": 0.76
+    },
+    {
+      "id": "NDA_NO_RETURN_DESTRUCTION",
+      "name": "No return or destruction mechanism",
+      "applies_to_clause_types": [
+        "return_deletion",
+        "confidentiality"
+      ],
+      "patterns": [
+        "(?!)"
+      ],
+      "missing_when_all_text_lacks": [
+        "return confidential information",
+        "destroy confidential information",
+        "delete confidential information",
+        "return or destroy",
+        "return or permanently delete",
+        "erase all copies",
+        "गोपनीय जानकारी नष्ट",
+        "ગોપનીય માહિતી નષ્ટ"
+      ],
+      "severity": "MEDIUM",
+      "weight": 3,
+      "party_perspective": "Disclosing Party",
+      "description_template": "No return or destruction mechanism was detected.",
+      "impact_template": "Confidential material may remain with the recipient after the purpose ends.",
+      "recommendation_template": "Add return or secure destruction on request or termination, subject to lawful archival copies.",
+      "confidence": 0.55
+    },
+    {
+      "id": "NDA_INJUNCTION_NO_PROOF",
+      "name": "Injunction without proof of harm",
+      "applies_to_clause_types": [
+        "remedies",
+        "confidentiality"
+      ],
+      "patterns": [
+        "(?i)injunctive relief.{0,80}without (?:proof|showing) (?:of )?(?:actual )?(?:harm|damages)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Receiving Party",
+      "description_template": "The agreement seeks injunctive relief without a showing of harm.",
+      "impact_template": "The recipient may face extraordinary relief based on an alleged breach alone.",
+      "recommendation_template": "State that any remedy remains subject to the court's applicable legal standards.",
+      "confidence": 0.73
+    },
+    {
+      "id": "NDA_NO_LEGAL_DISCLOSURE_CARVEOUT",
+      "name": "No legal disclosure carve-out detected",
+      "applies_to_clause_types": [
+        "disclosure",
+        "confidentiality"
+      ],
+      "patterns": [
+        "(?!)"
+      ],
+      "missing_when_all_text_lacks": [
+        "required by law",
+        "court order",
+        "government authority",
+        "compelled disclosure",
+        "legally compelled",
+        "कानून द्वारा आवश्यक",
+        "કાયદા દ્વારા જરૂરી"
+      ],
+      "severity": "MEDIUM",
+      "weight": 3,
+      "party_perspective": "Receiving Party",
+      "description_template": "No exception for legally compelled disclosure was detected.",
+      "impact_template": "The recipient may be unable to comply clearly with a lawful disclosure obligation.",
+      "recommendation_template": "Add a compelled-disclosure exception with notice where legally permitted.",
+      "confidence": 0.55
+    },
+    {
+      "id": "NDA_LIQUIDATED_DAMAGES",
+      "name": "Fixed damages for confidentiality breach",
+      "applies_to_clause_types": [
+        "remedies",
+        "liability"
+      ],
+      "patterns": [
+        "(?i)liquidated damages.{0,80}(?:confidential|disclosure|breach)",
+        "(?i)pay .*?(?:INR|Rs|₹) *[0-9,]+.*confidentiality breach"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Receiving Party",
+      "description_template": "A fixed damages amount applies to a confidentiality breach.",
+      "impact_template": "The amount may be payable regardless of actual loss or breach circumstances.",
+      "recommendation_template": "Tie any liquidated damages to a reasonable estimate of loss and avoid duplicative recovery.",
+      "legal_note": "Review section 74 of the Indian Contract Act 1872 where applicable.",
+      "confidence": 0.78
+    },
+    {
+      "id": "NDA_RESIDUALS_CLAUSE",
+      "name": "Residual information use clause",
+      "applies_to_clause_types": [
+        "confidentiality",
+        "intellectual_property"
+      ],
+      "patterns": [
+        "(?i)residuals.{0,100}(?:unaided memory|use or disclose|retained in memory)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Disclosing Party",
+      "description_template": "The recipient may use information retained in unaided memory.",
+      "impact_template": "The exception may weaken confidentiality for information difficult to separate from retained know-how.",
+      "recommendation_template": "Narrow residuals to general skills and exclude personal data, source code, and trade secrets.",
+      "confidence": 0.73
+    }
+  ]
+}

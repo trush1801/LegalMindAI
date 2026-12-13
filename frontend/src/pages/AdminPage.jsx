@@ -40,6 +40,14 @@ import {
 } from 'lucide-react';
 
 import { adminAPI, healthAPI, reportAPI } from '../services/api';
+import { downloadBlobFile } from '../config/constants';
+import {
+  DOCUMENT_TYPE_OPTIONS,
+  USER_ROLE_OPTIONS,
+  formatAdminApiError,
+  formatSubsystemStatus,
+  resolveAdminTab,
+} from '../utils/adminContract';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import AdminSidebar from '../components/AdminSidebar';
@@ -53,7 +61,7 @@ export default function AdminPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab') || 'overview';
-  const currentTab = rawTab === 'analysis' ? 'analytics' : rawTab === 'analysis-pipeline' ? 'pipeline' : rawTab;
+  const currentTab = resolveAdminTab(rawTab);
 
   // Sidebar Layout States
   const [collapsed, setCollapsed] = useState(() => {
@@ -83,11 +91,17 @@ export default function AdminPage() {
   const [selectedUser, setSelectedUser] = useState(null);
 
   useEffect(() => {
-    const statusParam = searchParams.get('status');
-    if (statusParam !== null && statusParam !== userStatusFilter) {
+    const statusParam = searchParams.get('status') || '';
+    if (statusParam !== userStatusFilter) {
       setUserStatusFilter(statusParam);
     }
-  }, [searchParams, userStatusFilter]);
+    const rawParamTab = searchParams.get('tab');
+    if (rawParamTab && resolveAdminTab(rawParamTab) === 'overview' && rawParamTab !== 'overview') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'overview');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, userStatusFilter, setSearchParams]);
 
   // User Deletion & Action Menu States
   const [userToDelete, setUserToDelete] = useState(null);
@@ -139,6 +153,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionNotice, setActionNotice] = useState(null);
+  const [adminError, setAdminError] = useState(null);
 
   // Admin Settings State & Persistence
   const DEFAULT_ADMIN_SETTINGS = {
@@ -308,7 +323,10 @@ export default function AdminPage() {
   }, []);
 
   const setTab = (tab) => {
-    setSearchParams({ tab });
+    const validTab = resolveAdminTab(tab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', validTab);
+    setSearchParams(next);
   };
 
   const handleLogout = () => {
@@ -325,24 +343,40 @@ export default function AdminPage() {
   const loadSystemData = useCallback(async () => {
     try {
       setRefreshing(true);
+      setAdminError(null);
       const [statsRes, healthRes, aiRes, diagRes] = await Promise.all([
-        adminAPI.getStats().catch(() => ({ data: { data: {} } })),
-        healthAPI.check().catch(() => ({ data: { status: 'down' } })),
-        healthAPI.aiService().catch(() => ({ data: { success: false, message: 'Unreachable' } })),
-        healthAPI.getDiagnostics().catch(() => ({ data: null })),
+        adminAPI.getStats().catch((err) => ({ __error: err })),
+        healthAPI.check().catch((err) => ({ __error: err })),
+        healthAPI.aiService().catch((err) => ({ __error: err })),
+        healthAPI.getDiagnostics().catch((err) => ({ __error: err })),
       ]);
 
-      const rawStats = statsRes?.data?.data || statsRes?.data?.stats || statsRes?.data || {};
-      const rawHealth = healthRes?.data || {};
-      const rawAi = aiRes?.data || {};
-      const rawDiag = diagRes?.data || null;
+      if (statsRes?.__error) {
+        setAdminError(formatAdminApiError(statsRes.__error, 'Unable to load admin statistics.'));
+      } else {
+        const rawStats = statsRes?.data?.data || statsRes?.data?.stats || statsRes?.data || null;
+        setStats(rawStats);
+      }
 
-      setStats(rawStats);
-      setHealth(rawHealth);
-      setAiHealth(rawAi);
-      if (rawDiag) setDiagnostics(rawDiag);
+      if (healthRes?.__error) {
+        setHealth({ success: false, database: { status: 'unavailable' } });
+      } else {
+        setHealth(healthRes?.data || null);
+      }
+
+      if (aiRes?.__error) {
+        setAiHealth({ success: false, message: aiRes.__error.message || 'Unavailable', subsystems: aiRes.__error.data?.subsystems || null });
+      } else {
+        setAiHealth(aiRes?.data || null);
+      }
+
+      if (!diagRes?.__error && diagRes?.data) {
+        setDiagnostics(diagRes.data);
+      } else if (diagRes?.__error && !statsRes?.__error) {
+        setAdminError(formatAdminApiError(diagRes.__error, 'Unable to load diagnostics telemetry.'));
+      }
     } catch (err) {
-      console.error('System data error:', err);
+      setAdminError(formatAdminApiError(err, 'Failed to load administrative overview.'));
     } finally {
       setRefreshing(false);
       setLoading(false);
@@ -356,9 +390,10 @@ export default function AdminPage() {
       const res = await healthAPI.getDiagnostics();
       if (res?.data) {
         setDiagnostics(res.data);
+        setAdminError(null);
       }
     } catch (err) {
-      console.error('Failed to load diagnostics:', err);
+      setAdminError(formatAdminApiError(err, 'Failed to load system diagnostics.'));
     } finally {
       setDiagnosticsLoading(false);
     }
@@ -613,13 +648,7 @@ export default function AdminPage() {
       const reportId = report._id || report.reportId || report.id;
       const res = await reportAPI.download(reportId);
       const blob = new Blob([res.data], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', report.fileName || `LegalMind_Report_${reportId}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      downloadBlobFile(blob, report.fileName || `LegalMind_Report_${reportId}.pdf`);
       notify('PDF audit report downloaded successfully.');
     } catch (err) {
       notify(err.message || 'Failed to download PDF report.', 'error');
@@ -801,10 +830,10 @@ export default function AdminPage() {
               {currentTab === 'users' && 'Manage platform accounts, security privileges, role promotions, and activity.'}
               {currentTab === 'audit-logs' && 'Immutable compliance ledger recording all administrative, authentication, and document access events.'}
               {currentTab === 'documents' && 'Inspect ingested contracts, statutory classification categories, and vector states.'}
-              {currentTab === 'pipeline' && '4-stage ingestion architecture: Docling OCR, Legal-BERT classifier, Risk Engine, FAISS.'}
+              {currentTab === 'pipeline' && 'Document extraction, legal analysis, Gemini embeddings, and Qdrant storage.'}
               {currentTab === 'reports' && 'Audit generation, regulatory risk summaries, and downloadable PDF compliance packages.'}
               {currentTab === 'diagnostics' && 'Multi-hop distributed probe testing (React → Express → FastAPI → MongoDB) and health logs.'}
-              {currentTab === 'settings' && 'AI inference parameters, FAISS vector index dimensions, and tenant security controls.'}
+              {currentTab === 'settings' && 'AI inference parameters, Qdrant indexing, and tenant security controls.'}
             </p>
           </div>
 
@@ -839,6 +868,23 @@ export default function AdminPage() {
           </div>
         </div>
 
+        {/* Centralized Admin API Error Alert */}
+        {adminError && (
+          <div className="alert alert-error mb-4" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div className="flex-center gap-2">
+              <AlertCircle size={15} />
+              <span>{adminError.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAdminError(null)}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Action Notice Alert */}
         {actionNotice && (
           <div
@@ -867,7 +913,7 @@ export default function AdminPage() {
                ───────────────────────────────────────────────────────────────── */}
             {currentTab === 'overview' && (
               <div>
-                {/* 3 Infrastructure Service Cards */}
+                {/* 3 Infrastructure Service Cards + Real Subsystem Readiness */}
                 <div className="admin-service-grid">
                   <div className="admin-service-card">
                     <div className="admin-service-card-header">
@@ -876,18 +922,17 @@ export default function AdminPage() {
                         <span>Express Node Gateway</span>
                       </div>
                       <span className="status-indicator">
-                        <span className={`status-dot ${health?.database?.status === 'connected' ? 'online' : 'offline'}`} />
-                        <span>PORT 5001</span>
+                        <span className={`status-dot ${health?.success ? 'online' : 'offline'}`} />
+                        <span>{health?.success ? 'HEALTHY' : 'UNAVAILABLE'}</span>
                       </span>
                     </div>
                     <div className="text-xs muted mb-2">
-                      Authentication, JWT Verification, Role Guard, RESTful API Controllers.
+                      Authentication, JWT Verification, Role Guard, RESTful API Controllers &amp; Durable Worker.
                     </div>
                     <div className="admin-tag-list">
-                      <span className="admin-tag">Node {import.meta.env.MODE || 'production'}</span>
-                      <span className="admin-tag">Express 4.18</span>
-                      <span className="admin-tag">JWT Bearer</span>
-                      <span className="admin-tag">CORS Enabled</span>
+                      <span className="admin-tag">{health?.environment || 'unknown'}</span>
+                      <span className="admin-tag">Express</span>
+                      <span className="admin-tag">JWT + RBAC</span>
                     </div>
                   </div>
 
@@ -899,16 +944,15 @@ export default function AdminPage() {
                       </div>
                       <span className="status-indicator">
                         <span className={`status-dot ${health?.database?.status === 'connected' ? 'online' : 'offline'}`} />
-                        <span>{health?.database?.status?.toUpperCase() || 'CONNECTED'}</span>
+                        <span>{health?.database?.status ? health.database.status.toUpperCase() : 'UNAVAILABLE'}</span>
                       </span>
                     </div>
                     <div className="text-xs muted mb-2">
-                      Database: <span className="text-mono">{health?.database?.name || 'legalmind'}</span> · Collections: users, documents, analyses, reports.
+                      Database: <span className="text-mono">{health?.database?.name || diagnostics?.database?.databaseName || 'N/A'}</span> · Ping: <span className="text-mono">{diagnostics?.database?.pingMs != null ? `${diagnostics.database.pingMs} ms` : 'N/A'}</span>
                     </div>
                     <div className="admin-tag-list">
                       <span className="admin-tag">Mongoose ODM</span>
-                      <span className="admin-tag">WiredTiger Engine</span>
-                      <span className="admin-tag">Tenant Segregation</span>
+                      <span className="admin-tag">Tenant Isolation</span>
                     </div>
                   </div>
 
@@ -916,21 +960,35 @@ export default function AdminPage() {
                     <div className="admin-service-card-header">
                       <div className="admin-service-name">
                         <Cpu size={17} color="var(--color-primary)" />
-                        <span>FastAPI Legal Core</span>
+                        <span>FastAPI Legal Core &amp; Subsystems</span>
                       </div>
                       <span className="status-indicator">
-                        <span className={`status-dot ${aiHealth?.success !== false ? 'online' : 'offline'}`} />
-                        <span>PORT 8000</span>
+                        <span className={`status-dot ${aiHealth?.success ? 'online' : 'offline'}`} />
+                        <span>{aiHealth?.success ? 'HEALTHY' : 'UNAVAILABLE'}</span>
                       </span>
                     </div>
                     <div className="text-xs muted mb-2">
-                      PyTorch Legal-BERT classifier, Risk Scoring matrix, FAISS 384-dim semantic vector index.
+                      Qdrant vector store, InLegalBERT encoder/task heads, and Gemini configuration readiness.
                     </div>
                     <div className="admin-tag-list">
-                      <span className="admin-tag">FastAPI 0.115</span>
-                      <span className="admin-tag">FAISS Index</span>
-                      <span className="admin-tag">all-MiniLM-L6-v2</span>
-                      <span className="admin-tag">Legal-BERT</span>
+                      {(() => {
+                        const subs = diagnostics?.subsystems || aiHealth?.subsystems || {};
+                        const items = [
+                          ['Qdrant', subs.qdrant?.status || 'unavailable'],
+                          ['Gemini', subs.gemini?.status || 'unavailable'],
+                          ['InLegalBERT', subs.inlegalbert?.status || 'unavailable'],
+                          ['NER Head', subs.nerHead?.status || 'not_configured'],
+                          ['Clause Head', subs.clauseHead?.status || 'not_configured'],
+                        ];
+                        return items.map(([label, st]) => {
+                          const meta = formatSubsystemStatus(st);
+                          return (
+                            <span key={label} className={`badge ${meta.badgeClass}`} style={{ fontSize: '10px' }}>
+                              {label}: {meta.label}
+                            </span>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -1124,8 +1182,9 @@ export default function AdminPage() {
                       onChange={(e) => setUserRoleFilter(e.target.value)}
                     >
                       <option value="">All Roles</option>
-                      <option value="admin">Administrators</option>
-                      <option value="normal_user">Normal Users</option>
+                      {USER_ROLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
 
                     <select
@@ -1647,12 +1706,10 @@ export default function AdminPage() {
                       value={docTypeFilter}
                       onChange={(e) => setDocTypeFilter(e.target.value)}
                     >
-                      <option value="">All Agreement Types</option>
-                      <option value="employment">Employment Agreements</option>
-                      <option value="nda">Non-Disclosure Agreements (NDAs)</option>
-                      <option value="commercial_lease">Commercial Leases</option>
-                      <option value="vendor_agreement">Vendor &amp; Supplier</option>
-                      <option value="general">General Contracts</option>
+                      <option value="">All Categories</option>
+                      {DOCUMENT_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
 
                     <select
@@ -1664,6 +1721,7 @@ export default function AdminPage() {
                       <option value="completed">Completed</option>
                       <option value="processing">Processing</option>
                       <option value="pending">Pending</option>
+                      <option value="partially_processed">Partially processed</option>
                       <option value="failed">Failed</option>
                     </select>
 
@@ -1716,7 +1774,7 @@ export default function AdminPage() {
                                 </td>
                                 <td>
                                   <span className="badge badge-neutral">
-                                    {doc.documentType || 'general'}
+                                    {doc.documentType || 'other'}
                                   </span>
                                 </td>
                                 <td className="text-xs">
@@ -1837,7 +1895,7 @@ export default function AdminPage() {
                             : 'Pipeline Idle: Ingestion Engine Operational & Ready'}
                         </div>
                         <div className="text-xs muted">
-                          Real-time stream tracking Docling OCR, Legal-BERT extraction, Risk scoring, and FAISS vector indexing.
+                          Real-time stream tracking EasyOCR, Legal-BERT extraction, Risk scoring, and Qdrant vector indexing.
                         </div>
                       </div>
                     </div>
@@ -1881,7 +1939,7 @@ export default function AdminPage() {
                     <div className="stat-number">
                       {pipelineData?.summary?.avgDurationSeconds ? `${pipelineData.summary.avgDurationSeconds}s` : '~1.8s'}
                     </div>
-                    <div className="stat-desc">OCR, NER, Risk, and FAISS indexing</div>
+                    <div className="stat-desc">OCR, NER, Risk, and Qdrant indexing</div>
                   </div>
 
                   <div className="card">
@@ -1917,7 +1975,7 @@ export default function AdminPage() {
                           <span className="badge badge-warning text-xs">{pipelineData.stages.extracting} active</span>
                         )}
                       </div>
-                      <h4 className="text-sm mb-1" style={{ fontWeight: 600 }}>Docling OCR &amp; Text</h4>
+                      <h4 className="text-sm mb-1" style={{ fontWeight: 600 }}>EasyOCR &amp; Text</h4>
                       <p className="text-xs muted">
                         Strips formatting noise, extracts text hierarchy from PDF/DOCX, computes SHA-256 integrity hash.
                       </p>
@@ -1968,9 +2026,9 @@ export default function AdminPage() {
                           <span className="badge badge-warning text-xs">{pipelineData.stages.indexing} active</span>
                         )}
                       </div>
-                      <h4 className="text-sm mb-1" style={{ fontWeight: 600 }}>FAISS Semantic Store</h4>
+                      <h4 className="text-sm mb-1" style={{ fontWeight: 600 }}>Qdrant Semantic Store</h4>
                       <p className="text-xs muted">
-                        Generates dense vector embeddings (384-dim) stored in FAISS for grounded Agentic RAG Q&amp;A.
+                        Stores verified Gemini embeddings for document-scoped semantic search.
                       </p>
                       <div className="admin-tag-list">
                         <span className="admin-tag">all-MiniLM-L6-v2</span>
@@ -2014,7 +2072,7 @@ export default function AdminPage() {
                         </thead>
                         <tbody>
                           {pipelineData.queue.map((item) => {
-                            const isFailed = item.processingStatus === 'failed';
+                            const isFailed = ['failed', 'partially_processed'].includes(item.processingStatus);
                             const isCompleted = item.processingStatus === 'completed';
                             const isBusy = item.processingStatus === 'processing' || item.processingStatus === 'pending';
 
@@ -2304,7 +2362,7 @@ export default function AdminPage() {
                       <span className="badge badge-success">ONLINE</span>
                     </div>
                     <div className="text-xs mb-3" style={{ fontWeight: 600 }}>
-                      {diagnostics?.host?.cpuModel || 'Apple M1 Processor'} · {diagnostics?.host?.cpuCores || 8} Cores ({diagnostics?.host?.architecture || 'arm64'})
+                      {diagnostics?.host?.cpuModel || 'Unavailable'} · {diagnostics?.host?.cpuCores ?? 'N/A'} Cores ({diagnostics?.host?.architecture || 'N/A'})
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', fontSize: 'var(--text-xs)' }}>
                       <div className="flex-center" style={{ justifyContent: 'space-between' }}>
@@ -2369,7 +2427,7 @@ export default function AdminPage() {
                         <span>MongoDB Cluster Engine</span>
                       </div>
                       <span className={`badge ${diagnostics?.database?.status === 'connected' ? 'badge-success' : 'badge-danger'}`}>
-                        {diagnostics?.database?.status?.toUpperCase() || 'CONNECTED'}
+                        {diagnostics?.database?.status?.toUpperCase() || 'UNKNOWN'}
                       </span>
                     </div>
                     <div className="text-xs mb-3" style={{ fontWeight: 600 }}>
@@ -2396,29 +2454,23 @@ export default function AdminPage() {
                     <div className="admin-service-card-header">
                       <div className="admin-service-name">
                         <Server size={17} color="var(--color-primary)" />
-                        <span>AI Service &amp; Gemini Probe</span>
+                        <span>AI Service &amp; Gemini Readiness</span>
                       </div>
-                      <span className={`badge ${diagnostics?.aiService?.gemini?.status === 'operational' ? 'badge-success' : 'badge-danger'}`}>
-                        {diagnostics?.aiService?.gemini?.status?.toUpperCase() || 'OPERATIONAL'}
+                      <span className={`badge ${diagnostics?.subsystems?.gemini?.status === 'configured' ? 'badge-info' : 'badge-danger'}`}>
+                        {diagnostics?.subsystems?.gemini?.status?.replaceAll('_', ' ')?.toUpperCase() || 'UNAVAILABLE'}
                       </span>
                     </div>
                     <div className="text-xs mb-3" style={{ fontWeight: 600 }}>
-                      {diagnostics?.aiService?.gemini?.provider || 'Google Gemini API'} ({diagnostics?.aiService?.pingMs || 0} ms)
+                      {diagnostics?.aiService?.gemini?.provider || 'Google Gemini API'} ({diagnostics?.aiService?.pingMs != null ? `${diagnostics.aiService.pingMs} ms` : 'N/A'})
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', fontSize: 'var(--text-xs)' }}>
                       <div className="flex-center" style={{ justifyContent: 'space-between' }}>
                         <span className="muted">Inference Model:</span>
-                        <span className="text-mono">{diagnostics?.aiService?.gemini?.model || 'gemini-1.5-pro'}</span>
+                        <span className="text-mono">{diagnostics?.aiService?.gemini?.model || 'Unavailable'}</span>
                       </div>
                       <div className="flex-center" style={{ justifyContent: 'space-between' }}>
-                        <span className="muted">API Key Protection:</span>
-                        <span className="text-mono badge badge-neutral" style={{ letterSpacing: '0.05em' }}>
-                          {diagnostics?.aiService?.gemini?.masked_key || 'AQ.Ab8...zytw'}
-                        </span>
-                      </div>
-                      <div className="flex-center" style={{ justifyContent: 'space-between' }}>
-                        <span className="muted">Core Endpoint:</span>
-                        <span className="text-mono text-xs">{diagnostics?.aiService?.url || 'http://localhost:8000'}</span>
+                        <span className="muted">FastAPI Endpoint:</span>
+                        <span className="text-mono text-xs">{diagnostics?.aiService?.configured ? 'Configured' : 'Not Configured'}</span>
                       </div>
                     </div>
                   </div>
@@ -2436,21 +2488,29 @@ export default function AdminPage() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       <div className="admin-diag-step">
                         <span className="text-xs">Document Storage Root</span>
-                        <span className="text-mono text-xs">{diagnostics?.storage?.paths?.storageDir || '/Users/trush/Desktop/LegalMindAI/storage'}</span>
+                        <span className="text-mono text-xs">{diagnostics?.storage?.paths?.storageDir || 'Configured server storage'}</span>
                       </div>
                       <div className="admin-diag-step">
-                        <span className="text-xs">Vector Indexes Directory</span>
-                        <span className="text-mono text-xs">{diagnostics?.storage?.paths?.faissDir || '/Users/trush/Desktop/LegalMindAI/faiss_indexes'}</span>
+                        <span className="text-xs">Qdrant Vector Store</span>
+                        <span className={`badge ${formatSubsystemStatus(diagnostics?.subsystems?.qdrant?.status).badgeClass}`} style={{ fontSize: '10px' }}>
+                          {formatSubsystemStatus(diagnostics?.subsystems?.qdrant?.status).label}
+                        </span>
                       </div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       <div className="admin-diag-step">
                         <span className="text-xs">Compiled PDF Reports Directory</span>
-                        <span className="text-mono text-xs">{diagnostics?.storage?.paths?.reportsDir || '/Users/trush/Desktop/LegalMindAI/reports'}</span>
+                        <span className="text-mono text-xs">{diagnostics?.storage?.paths?.reportsDir || 'Configured reports storage'}</span>
+                      </div>
+                      <div className="admin-diag-step">
+                        <span className="text-xs">InLegalBERT / Task Heads</span>
+                        <span className="text-mono text-xs">
+                          {formatSubsystemStatus(diagnostics?.subsystems?.inlegalbert?.status).label} · NER: {formatSubsystemStatus(diagnostics?.subsystems?.nerHead?.status).label} · Clauses: {formatSubsystemStatus(diagnostics?.subsystems?.clauseHead?.status).label}
+                        </span>
                       </div>
                       <div className="admin-diag-step">
                         <span className="text-xs">Host Platform &amp; Node Runtime</span>
-                        <span className="text-mono text-xs">{diagnostics?.host?.platform} ({diagnostics?.host?.architecture}) · {diagnostics?.host?.nodeVersion}</span>
+                        <span className="text-mono text-xs">{diagnostics?.host?.platform || 'N/A'} ({diagnostics?.host?.architecture || 'N/A'}) · {diagnostics?.host?.nodeVersion || 'N/A'}</span>
                       </div>
                     </div>
                   </div>
@@ -2721,7 +2781,7 @@ export default function AdminPage() {
                       </div>
                       <div>
                         <div className="admin-settings-val-static">
-                          <span className="text-mono">sentence-transformers/all-MiniLM-L6-v2 (384 dimensions)</span>
+                          <span className="text-mono">Configured by the AI service</span>
                           <span className="admin-settings-pill enforced">Active</span>
                         </div>
                       </div>
@@ -2734,8 +2794,8 @@ export default function AdminPage() {
                       </div>
                       <div>
                         <div className="admin-settings-val-static">
-                          <span className="text-mono">FAISS IndexFlatL2 (Local memory index with disk snapshot)</span>
-                          <span className="admin-settings-pill enforced">faiss_indexes/</span>
+                          <span className="text-mono">Qdrant cosine collection</span>
+                          <span className="admin-settings-pill enforced">Local or cloud</span>
                         </div>
                       </div>
                     </div>
@@ -2774,7 +2834,7 @@ export default function AdminPage() {
                       </div>
                       <div>
                         <div className="admin-settings-val-static">
-                          <span className="text-mono">Docling Parser + PyPDF Extraction (Deterministic)</span>
+                          <span className="text-mono">PyMuPDF, python-docx and EasyOCR</span>
                           <span className="admin-settings-pill enforced">Supported</span>
                         </div>
                       </div>
@@ -3129,7 +3189,7 @@ export default function AdminPage() {
                     <div className="admin-settings-row">
                       <div className="admin-settings-label-wrap">
                         <span className="admin-settings-label">FastAPI AI Microservice</span>
-                        <span className="admin-settings-sublabel">Clause Classification, Semantic Embeddings, FAISS Index &amp; RAG QA</span>
+                        <span className="admin-settings-sublabel">Clause Classification, Semantic Embeddings, Qdrant index &amp; RAG QA</span>
                       </div>
                       <div>
                         <div className="admin-settings-val-static">
@@ -3423,7 +3483,7 @@ export default function AdminPage() {
                 </div>
                 <div className="admin-detail-kv">
                   <span className="admin-detail-key">Category</span>
-                  <span className="admin-detail-val text-mono">{selectedDoc.documentType || 'general'}</span>
+                  <span className="admin-detail-val text-mono">{selectedDoc.documentType || 'other'}</span>
                 </div>
                 <div className="admin-detail-kv">
                   <span className="admin-detail-key">File Format</span>

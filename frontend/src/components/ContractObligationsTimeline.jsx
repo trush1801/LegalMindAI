@@ -6,6 +6,8 @@
 // ============================================================
 
 import { useCallback, useEffect, useState } from 'react';
+import { subtractUtcDaysIso } from '../utils/polling';
+import { downloadBlobFile } from '../config/constants';
 import {
   AlertCircle,
   Bell,
@@ -94,27 +96,31 @@ export default function ContractObligationsTimeline({
   const [savingReminder, setSavingReminder] = useState(false);
   const [reminderFeedback, setReminderFeedback] = useState(null);
 
-  const fetchObligations = useCallback(async () => {
+  const fetchObligations = useCallback(async (signal = undefined) => {
     if (!documentId) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await documentAPI.getObligations(documentId);
+      const res = await documentAPI.getObligations(documentId, signal ? { signal } : {});
+      if (signal?.aborted) return;
       if (res.data?.success && res.data.data) {
         setData(res.data.data);
       } else {
         throw new Error(res.data?.error?.message || 'Failed to extract obligations.');
       }
     } catch (err) {
+      if (err?.raw?.name === 'CanceledError' || err?.raw?.code === 'ERR_CANCELED') return;
       console.error('Fetch obligations error:', err);
       setError(err.message || 'Unable to load contract obligations.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [documentId]);
 
   useEffect(() => {
-    fetchObligations();
+    const controller = new AbortController();
+    fetchObligations(controller.signal);
+    return () => controller.abort();
   }, [fetchObligations]);
 
   // Open Reminder Modal for an item
@@ -122,17 +128,13 @@ export default function ContractObligationsTimeline({
     setReminderModalItem(item);
     setReminderNotes(`Follow up on: ${item.title} (${item.date})`);
 
-    // Default reminder date calculation
+    // Default reminder date calculation in UTC to avoid calendar-day timezone shifts
     if (item.parsedDate) {
-      const due = new Date(item.parsedDate);
-      const reminderD = new Date(due);
-      reminderD.setDate(reminderD.getDate() - 30);
-      setReminderDate(reminderD.toISOString().split('T')[0]);
+      setReminderDate(subtractUtcDaysIso(item.parsedDate, 30));
       setReminderOffset('30');
     } else {
-      const today = new Date();
-      today.setDate(today.getDate() + 14);
-      setReminderDate(today.toISOString().split('T')[0]);
+      const todayIso = new Date().toISOString().split('T')[0];
+      setReminderDate(subtractUtcDaysIso(todayIso, -14));
       setReminderOffset('14');
     }
     setReminderFeedback(null);
@@ -150,7 +152,7 @@ export default function ContractObligationsTimeline({
         title: reminderModalItem.title,
         category: reminderModalItem.category,
         dueDate: reminderModalItem.parsedDate || null,
-        reminderDate: new Date(reminderDate).toISOString(),
+        reminderDate: reminderDate.includes('T') ? reminderDate : `${reminderDate}T09:00:00Z`,
         offsetDays: Number(reminderOffset) || 0,
         notificationChannel: reminderChannel,
         notes: reminderNotes,
@@ -188,14 +190,7 @@ export default function ContractObligationsTimeline({
     try {
       const res = await documentAPI.downloadReminderIcs(documentId, reminderId);
       const blob = new Blob([res.data], { type: 'text/calendar;charset=utf-8' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `contract-reminder-${reminderId}.ics`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      downloadBlobFile(blob, `contract-reminder-${reminderId}.ics`);
     } catch (err) {
       alert('Failed to download calendar invite: ' + (err.message || 'Server error'));
     }
@@ -502,7 +497,14 @@ export default function ContractObligationsTimeline({
                   <div className="flex-center justify-between mt-2 pt-2" style={{ borderTop: '1px solid var(--color-border)' }}>
                     <button
                       className="btn btn-ghost btn-xs"
-                      onClick={() => onSelectEvidence(item.sourcePassage, item.page || 1)}
+                      onClick={() => onSelectEvidence({
+                        text: item.sourcePassage || item.supportingEvidence || '',
+                        page: item.page ?? null,
+                        section: item.section || null,
+                        clauseId: item.clauseId || null,
+                        charStart: Number.isSafeInteger(item.charStart) ? item.charStart : null,
+                        charEnd: Number.isSafeInteger(item.charEnd) ? item.charEnd : null,
+                      })}
                     >
                       <Eye size={11} /> View in Document
                     </button>
@@ -667,7 +669,14 @@ export default function ContractObligationsTimeline({
                       <button
                         className="btn btn-ghost btn-xs text-mono"
                         style={{ fontSize: '10px', height: '18px', padding: '0 4px' }}
-                        onClick={() => onSelectEvidence(item.sourcePassage, item.page || 1)}
+                        onClick={() => onSelectEvidence({
+                          text: item.sourcePassage || item.supportingEvidence || '',
+                          page: item.page ?? null,
+                          section: item.section || null,
+                          clauseId: item.clauseId || null,
+                          charStart: Number.isSafeInteger(item.charStart) ? item.charStart : null,
+                          charEnd: Number.isSafeInteger(item.charEnd) ? item.charEnd : null,
+                        })}
                         title="Highlight passage in document viewer"
                       >
                         <Eye size={10} /> View Source
@@ -701,9 +710,9 @@ export default function ContractObligationsTimeline({
                       <span
                         className="badge badge-success text-mono"
                         style={{ fontSize: '10px' }}
-                        title={`Alert set for ${new Date(item.reminder.reminderDate).toLocaleDateString()}`}
+                        title={`Alert set for ${new Date(item.reminder.reminderDate).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}`}
                       >
-                        <Check size={10} /> Reminder: {new Date(item.reminder.reminderDate).toLocaleDateString()}
+                        <Check size={10} /> Reminder: {new Date(item.reminder.reminderDate).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}
                       </span>
                       <button
                         className="btn btn-ghost btn-xs"
@@ -809,9 +818,7 @@ export default function ContractObligationsTimeline({
                       const offset = Number(e.target.value);
                       setReminderOffset(e.target.value);
                       if (reminderModalItem.parsedDate) {
-                        const due = new Date(reminderModalItem.parsedDate);
-                        due.setDate(due.getDate() - offset);
-                        setReminderDate(due.toISOString().split('T')[0]);
+                        setReminderDate(subtractUtcDaysIso(reminderModalItem.parsedDate, offset));
                       }
                     }}
                     style={{ width: '100%', fontSize: '0.8rem' }}

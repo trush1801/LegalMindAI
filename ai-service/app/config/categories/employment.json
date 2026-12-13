@@ -1,0 +1,390 @@
+{
+  "category_id": "employment",
+  "display_name": "Employment Contract & Covenants",
+  "aliases": [
+    "employment",
+    "employment contract",
+    "offer letter",
+    "appointment letter",
+    "employee",
+    "employer"
+  ],
+  "detection_keywords": {
+    "en": [
+      "employment agreement",
+      "appointment letter",
+      "offer letter",
+      "probation",
+      "salary",
+      "employee"
+    ],
+    "hi": [
+      "नियुक्ति पत्र",
+      "वेतन",
+      "कर्मचारी",
+      "रोजगार समझौता"
+    ],
+    "gu": [
+      "નિમણૂક પત્ર",
+      "પગાર",
+      "કર્મચારી",
+      "રોજગાર કરાર"
+    ]
+  },
+  "clause_taxonomy": {
+    "compensation": [
+      "salary",
+      "wages",
+      "bonus",
+      "compensation"
+    ],
+    "termination": [
+      "termination",
+      "notice",
+      "dismissal"
+    ],
+    "probation": [
+      "probation",
+      "confirmation"
+    ],
+    "leave": [
+      "leave",
+      "holiday",
+      "encashment"
+    ],
+    "training_bond": [
+      "training bond",
+      "training cost",
+      "service bond"
+    ],
+    "intellectual_property": [
+      "intellectual property",
+      "work product",
+      "invention"
+    ],
+    "non_compete": [
+      "non-compete",
+      "non-solicitation",
+      "restraint"
+    ],
+    "transfer": [
+      "transfer",
+      "relocation",
+      "posting"
+    ],
+    "data_protection": [
+      "monitoring",
+      "surveillance",
+      "personal data"
+    ]
+  },
+  "required_provisions": [
+    "notice period",
+    "probation",
+    "compensation",
+    "leave",
+    "intellectual property",
+    "confidentiality",
+    "termination",
+    "dispute resolution",
+    "governing law",
+    "provident fund",
+    "gratuity",
+    "POSH and grievance"
+  ],
+  "date_duration_labels": {
+    "duration": "employment term",
+    "notice": "notice period",
+    "probation": "probation period",
+    "bond": "training bond period",
+    "cure": "cure period"
+  },
+  "party_role_labels": [
+    "Employer",
+    "Employee",
+    "Company",
+    "Worker"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "post-employment restraint",
+      "note": "Section 27, Indian Contract Act 1872 may apply; assess the specific facts and current law.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "EMP_NO_NOTICE_TERMINATION",
+      "name": "Termination without notice or cause",
+      "applies_to_clause_types": [
+        "termination"
+      ],
+      "patterns": [
+        "(?i)terminate employment at any time without (?:notice|cause)",
+        "(?i)without notice or cause",
+        "(?i)immediate termination at the sole discretion"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Employee",
+      "description_template": "The employer may end employment without a defined notice period or cause.",
+      "impact_template": "The employee may lose income without time to transition.",
+      "recommendation_template": "Define notice, payment in lieu, and objective grounds for termination.",
+      "legal_note": "Review applicable employment statutes and contract terms.",
+      "confidence": 0.88,
+      "risk_type": "unilateral_termination",
+      "requires": [
+        "\\bterminat\\w*\\b"
+      ],
+      "exclusions": [
+        "\\b(?:may|shall|must|will) not terminat\\w*"
+      ]
+    },
+    {
+      "id": "EMP_NOTICE_PENALTY",
+      "name": "Disproportionate notice shortfall recovery",
+      "applies_to_clause_types": [
+        "termination",
+        "payment",
+        "penalty",
+        "compensation"
+      ],
+      "patterns": [
+        "(?i)(?:twice|2x|double).{0,20}(?:salary|pay|wages)",
+        "(?i)two times (?:the )?(?:salary|pay|wages)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Employee",
+      "description_template": "The clause requires a multiple of salary for a notice shortfall.",
+      "impact_template": "The recovery may substantially exceed the compensation for the unserved notice period.",
+      "recommendation_template": "Limit recovery to a proportionate amount tied to the unserved notice period and documented loss.",
+      "confidence": 0.85,
+      "requires": [
+        "\\b(?:notice|shortfall)\\b"
+      ]
+    },
+    {
+      "id": "EMP_TRAINING_BOND",
+      "name": "Training bond or service commitment",
+      "applies_to_clause_types": [
+        "training_bond",
+        "termination"
+      ],
+      "patterns": [
+        "(?i)(?:training|service) bond",
+        "(?i)reimburse.{0,50}(?:training|course|education).{0,40}(?:cost|fee|expense)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Employee",
+      "description_template": "The agreement imposes a training repayment or minimum service commitment.",
+      "impact_template": "The employee may face a significant repayment obligation when leaving.",
+      "recommendation_template": "Specify itemized actual costs, a declining pro-rata repayment, and exceptions for employer-initiated termination.",
+      "confidence": 0.84
+    },
+    {
+      "id": "EMP_WITHHOLD_DUES",
+      "name": "Withholding final employment dues",
+      "applies_to_clause_types": [
+        "payment",
+        "termination"
+      ],
+      "patterns": [
+        "(?i)(?:withhold|forfeit|retain).{0,50}(?:full.?and.?final|final settlement|earned wages|dues)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Employee",
+      "description_template": "The employer may withhold final dues or earned compensation.",
+      "impact_template": "Payment of earned amounts may be delayed or reduced.",
+      "recommendation_template": "Limit set-off to documented, legally recoverable amounts and specify a payment timeline.",
+      "confidence": 0.86
+    },
+    {
+      "id": "EMP_UNILATERAL_PAY",
+      "name": "Unilateral salary or bonus discretion",
+      "applies_to_clause_types": [
+        "compensation",
+        "payment"
+      ],
+      "patterns": [
+        "(?i)(?:reduce|revise|change) (?:the )?(?:salary|compensation|remuneration) at (?:its|the employer's) sole discretion",
+        "(?i)bonus.{0,50}(?:sole discretion|entirely discretionary)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Employee",
+      "description_template": "Compensation may be reduced or bonus decisions are left entirely to employer discretion.",
+      "impact_template": "Expected compensation may be changed without objective limits.",
+      "recommendation_template": "Set compensation terms and objective bonus criteria, with changes requiring written agreement.",
+      "confidence": 0.83
+    },
+    {
+      "id": "EMP_BROAD_IP",
+      "name": "Overbroad employee intellectual property assignment",
+      "applies_to_clause_types": [
+        "intellectual_property"
+      ],
+      "patterns": [
+        "(?i)(?:whether or not|regardless of whether).{0,60}(?:related to|within the business)",
+        "(?i)all inventions.{0,70}(?:outside working hours|personal time|unrelated)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Employee",
+      "description_template": "The IP assignment extends to work beyond the employee's job or business scope.",
+      "impact_template": "Personal or unrelated work product may be claimed by the employer.",
+      "recommendation_template": "Limit assignment to work created within employment duties or using employer resources and protect prior inventions.",
+      "confidence": 0.82
+    },
+    {
+      "id": "EMP_INDEFINITE_CONFIDENTIALITY",
+      "name": "Indefinite confidentiality obligation",
+      "applies_to_clause_types": [
+        "confidentiality"
+      ],
+      "patterns": [
+        "(?i)(?:perpetual|indefinitely|without limit|for all time).{0,60}confidential"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Employee",
+      "description_template": "Confidentiality obligations have no stated end date.",
+      "impact_template": "The obligation may continue after information is public or no longer sensitive.",
+      "recommendation_template": "Use a defined survival period, with a separate exception for trade secrets while protected.",
+      "confidence": 0.78
+    },
+    {
+      "id": "EMP_POST_EMPLOYMENT_RESTRAINT",
+      "name": "Post-employment non-compete or non-solicit",
+      "applies_to_clause_types": [
+        "non_compete",
+        "non_solicitation",
+        "employment_obligations"
+      ],
+      "patterns": [
+        "(?i)(?:after|following|post)[- ]employment.{0,100}(?:not compete|non-compete|not solicit)",
+        "(?i)shall not (?:compete|solicit).{0,80}(?:after termination|after employment)"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Employee",
+      "description_template": "The agreement restricts competition or solicitation after employment ends.",
+      "impact_template": "The restriction may constrain the employee's future work or professional relationships.",
+      "recommendation_template": "Narrow any restriction to protectable interests, limited scope, and a defined period; obtain local legal review.",
+      "legal_note": null,
+      "confidence": 0.82
+    },
+    {
+      "id": "EMP_UNPAID_OVERTIME",
+      "name": "Unpaid overtime or weekend work",
+      "applies_to_clause_types": [
+        "compensation",
+        "other"
+      ],
+      "patterns": [
+        "(?i)(?:unpaid|without additional compensation).{0,70}(?:overtime|weekends?|extra hours)",
+        "(?i)work on weekends.{0,50}without (?:additional )?pay"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Employee",
+      "description_template": "Additional hours or weekend work may be required without additional pay.",
+      "impact_template": "The employee may be required to work beyond ordinary hours without compensation.",
+      "recommendation_template": "Define ordinary hours, overtime eligibility, approvals, and compensation or time off.",
+      "confidence": 0.8
+    },
+    {
+      "id": "EMP_UNILATERAL_TRANSFER",
+      "name": "Compulsory transfer without safeguards",
+      "applies_to_clause_types": [
+        "transfer",
+        "other"
+      ],
+      "patterns": [
+        "(?i)(?:transfer|relocate|post) the employee.{0,80}(?:any location|at any time|without compensation|without relocation support)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Employee",
+      "description_template": "The employer may transfer the employee without defined location or relocation safeguards.",
+      "impact_template": "An unplanned transfer may impose material personal and financial costs.",
+      "recommendation_template": "Define reasonable notice, location limits, consultation, and relocation support.",
+      "confidence": 0.76
+    },
+    {
+      "id": "EMP_EXTENDED_PROBATION",
+      "name": "Probation extension at employer discretion",
+      "applies_to_clause_types": [
+        "probation"
+      ],
+      "patterns": [
+        "(?i)extend probation.{0,80}(?:sole discretion|at any time|without limit)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Employee",
+      "description_template": "Probation may be extended without an objective limit or review process.",
+      "impact_template": "Confirmation and associated employment protections may be delayed indefinitely.",
+      "recommendation_template": "Specify maximum duration, written reasons, and a review or appeal process.",
+      "confidence": 0.78
+    },
+    {
+      "id": "EMP_LEAVE_FORFEITURE",
+      "name": "Leave lapses without encashment",
+      "applies_to_clause_types": [
+        "leave",
+        "payment"
+      ],
+      "patterns": [
+        "(?i)(?:unused|unavailed) leave.{0,80}(?:lapse|forfeit).{0,50}(?:no encashment|without encashment|no payment)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Employee",
+      "description_template": "Unused leave may lapse without encashment.",
+      "impact_template": "Accrued leave value may be lost when it cannot be carried forward or paid out.",
+      "recommendation_template": "Clarify carry-forward, lapse, and encashment rules consistent with applicable law.",
+      "confidence": 0.78
+    },
+    {
+      "id": "EMP_EXCESSIVE_MONITORING",
+      "name": "Broad employee monitoring or data-sharing consent",
+      "applies_to_clause_types": [
+        "data_protection",
+        "other"
+      ],
+      "patterns": [
+        "(?i)consent to (?:all|continuous|unrestricted) monitoring",
+        "(?i)share employee data with any third party without further consent"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Employee",
+      "description_template": "The employee gives broad consent to monitoring or onward data sharing.",
+      "impact_template": "Personal information may be collected or shared beyond a clear work-related purpose.",
+      "recommendation_template": "Define purposes, data categories, access, retention, and limits on sharing.",
+      "confidence": 0.76
+    },
+    {
+      "id": "EMP_UNPAID_SUSPENSION",
+      "name": "Unpaid suspension at employer discretion",
+      "applies_to_clause_types": [
+        "termination",
+        "compensation"
+      ],
+      "patterns": [
+        "(?i)suspend the employee without pay",
+        "(?i)unpaid suspension.{0,60}(?:sole discretion|without limit)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Employee",
+      "description_template": "The employer may suspend employment without pay.",
+      "impact_template": "The employee may lose wages before any finding or defined review period.",
+      "recommendation_template": "Set objective grounds, paid status where required, a review deadline, and an appeal process.",
+      "confidence": 0.78
+    }
+  ]
+}

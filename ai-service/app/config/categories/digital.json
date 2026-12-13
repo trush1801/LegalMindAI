@@ -1,0 +1,309 @@
+{
+  "category_id": "digital",
+  "display_name": "Digital, Privacy & Terms of Service",
+  "aliases": [
+    "privacy policy",
+    "terms of service",
+    "terms and conditions",
+    "user agreement",
+    "digital"
+  ],
+  "detection_keywords": {
+    "en": [
+      "privacy policy",
+      "personal data",
+      "terms of service",
+      "cookies",
+      "data protection",
+      "data principal"
+    ],
+    "hi": [
+      "गोपनीयता नीति",
+      "व्यक्तिगत डेटा",
+      "सेवा की शर्तें"
+    ],
+    "gu": [
+      "ગોપનીયતા નીતિ",
+      "વ્યક્તિગત ડેટા",
+      "સેવાની શરતો"
+    ]
+  },
+  "clause_taxonomy": {
+    "data_protection": [
+      "personal data",
+      "processing",
+      "consent",
+      "retention",
+      "breach notification"
+    ],
+    "user_content": [
+      "user content",
+      "license",
+      "sublicense"
+    ],
+    "termination": [
+      "account termination",
+      "suspension"
+    ],
+    "dispute_resolution": [
+      "arbitration",
+      "class action"
+    ]
+  },
+  "required_provisions": [
+    "processing purposes",
+    "consent and lawful basis",
+    "retention",
+    "user rights and deletion",
+    "grievance officer",
+    "breach notification",
+    "third-party sharing",
+    "cross-border transfer",
+    "children's data",
+    "terms change notice"
+  ],
+  "date_duration_labels": {
+    "duration": "data retention period",
+    "notice": "terms-change notice",
+    "cure": "account cure period"
+  },
+  "party_role_labels": [
+    "Company",
+    "User",
+    "Data Fiduciary",
+    "Data Principal",
+    "Controller",
+    "Processor"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "personal data",
+      "note": "Assess compliance with the Digital Personal Data Protection Act 2023 and applicable rules.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "DIGITAL_UNILATERAL_TERMS",
+      "name": "Unilateral terms changes",
+      "applies_to_clause_types": [
+        "variation",
+        "termination"
+      ],
+      "patterns": [
+        "(?i)may change these terms at any time without notice",
+        "(?i)modify.{0,60}terms.{0,40}sole discretion",
+        "કોઈપણ સૂચના વિના આ શરતો બદલી શકે"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "User",
+      "description_template": "The provider may change terms without advance notice.",
+      "impact_template": "Users may be bound by material changes without a meaningful opportunity to respond.",
+      "recommendation_template": "Require advance notice and a right to stop using the service or close the account.",
+      "confidence": 0.86,
+      "risk_type": "unilateral_modification",
+      "exclusions": [
+        "\\b(?:only with|subject to).{0,45}(?:mutual|consent|written approval)"
+      ]
+    },
+    {
+      "id": "DIGITAL_BROAD_CONTENT_LICENSE",
+      "name": "Broad user-content license",
+      "applies_to_clause_types": [
+        "intellectual_property",
+        "user_content"
+      ],
+      "patterns": [
+        "(?i)perpetual.{0,60}irrevocable.{0,60}sublicensable",
+        "(?i)irrevocable.{0,80}license to use.{0,100}user content"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "User",
+      "description_template": "The provider receives a broad license to user content.",
+      "impact_template": "The license may continue beyond the user's need to use the service.",
+      "recommendation_template": "Limit the license to operating the service and define its end and deletion rules.",
+      "confidence": 0.8
+    },
+    {
+      "id": "DIGITAL_NO_ERASURE",
+      "name": "No clear deletion or erasure right",
+      "applies_to_clause_types": [
+        "data_protection",
+        "retention"
+      ],
+      "patterns": [
+        "(?i)retain personal data indefinitely",
+        "(?i)no right to delete.{0,50}(?:data|account)",
+        "વ્યક્તિગત ડેટા કાયમી રીતે રાખશે",
+        "ડેટા કાઢી નાખવાનો અધિકાર નથી"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "User / Data Principal",
+      "description_template": "Personal data may be retained indefinitely or users lack a deletion path.",
+      "impact_template": "Data can remain stored after its purpose has ended.",
+      "recommendation_template": "Define retention limits, deletion requests, and exceptions required by law.",
+      "confidence": 0.82,
+      "risk_type": "data_retention_or_erasure",
+      "exclusions": [
+        "\\b(?:will|shall|does) not retain personal data indefinitely",
+        "\\b(?:only|except) (?:where|when|as) (?:required|necessary) by law"
+      ]
+    },
+    {
+      "id": "DIGITAL_THIRD_PARTY_SHARING",
+      "name": "Personal data sharing without specific consent",
+      "applies_to_clause_types": [
+        "data_protection"
+      ],
+      "patterns": [
+        "(?i)share personal data with (?:any|all) third parties without consent",
+        "(?i)disclose user data to third parties at our sole discretion"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "User / Data Principal",
+      "description_template": "Personal data may be shared with third parties without specific consent or limits.",
+      "impact_template": "Users may not know who receives their data or for what purpose.",
+      "recommendation_template": "Identify sharing purposes, recipient categories, safeguards, and consent choices.",
+      "confidence": 0.8
+    },
+    {
+      "id": "DIGITAL_NO_BREACH_NOTICE",
+      "name": "No breach notification commitment detected",
+      "applies_to_clause_types": [
+        "data_protection"
+      ],
+      "patterns": [],
+      "missing_when_all_text_lacks": [
+        "data breach",
+        "security incident",
+        "notify affected users",
+        "notice of compromise",
+        "data compromise",
+        "डेटा उल्लंघन",
+        "ડેટા ભંગ",
+        "માહિતી ભંગ"
+      ],
+      "severity": "HIGH",
+      "weight": 5,
+      "party_perspective": "User / Data Principal",
+      "description_template": "No data-breach or security-incident notification terms were detected.",
+      "impact_template": "Users may not receive timely information to protect themselves after an incident.",
+      "recommendation_template": "Define notification deadlines, content, and incident-response responsibilities.",
+      "confidence": 0.55,
+      "relevance": [
+        "\\b(?:personal data|user data|personal information)\\b|व्यक्तिगत डेटा|વ્યક્તિગત ડેટા"
+      ]
+    },
+    {
+      "id": "DIGITAL_FORCED_ARBITRATION",
+      "name": "Forced arbitration or class-action waiver",
+      "applies_to_clause_types": [
+        "dispute_resolution"
+      ],
+      "patterns": [
+        "(?i)waive (?:the right to )?participate in (?:any )?class action",
+        "(?i)mandatory arbitration.{0,100}waive.{0,60}(?:jury|class action)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "User",
+      "description_template": "The terms require arbitration or waive class-action participation.",
+      "impact_template": "Users may have limited access to collective or court-based remedies.",
+      "recommendation_template": "Make dispute options clear and assess enforceability in each relevant jurisdiction.",
+      "confidence": 0.78
+    },
+    {
+      "id": "DIGITAL_SUSPENSION_WITHOUT_NOTICE",
+      "version": "2.0",
+      "name": "Account suspension without clear safeguards",
+      "risk_type": "unilateral_suspension",
+      "applies_to_clause_types": [
+        "termination",
+        "digital_access"
+      ],
+      "patterns": [
+        "\\b(?:suspend|disable|block)\\b.{0,45}\\b(?:account|access)\\b.{0,55}\\b(?:without (?:prior )?notice|sole discretion|without cause)\\b"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "User",
+      "description_template": "The user may lose access without a clear process to restore it.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Define grounds, notice, appeal, and data export arrangements."
+    },
+    {
+      "id": "DIGITAL_BROAD_COLLECTION",
+      "version": "2.0",
+      "name": "Broad personal data collection",
+      "risk_type": "broad_data_collection",
+      "applies_to_clause_types": [
+        "data_protection",
+        "privacy"
+      ],
+      "patterns": [
+        "\\bcollect\\b.{0,55}\\b(?:any|all|whatever)\\b.{0,45}\\b(?:personal data|personal information|user data)\\b.{0,75}\\b(?:any purpose|without restriction|as we see fit)\\b"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "User",
+      "description_template": "Broad permission can allow collection beyond the stated service purposes.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Identify categories, purposes, retention limits, and user choices."
+    },
+    {
+      "id": "DIGITAL_NO_REFUND",
+      "version": "2.0",
+      "name": "Absolute refund exclusion",
+      "risk_type": "refund_exclusion",
+      "applies_to_clause_types": [
+        "refund_cancellation"
+      ],
+      "patterns": [
+        "\\b(?:no refunds?|payments? (?:are|is) non.refundable)\\b.{0,60}\\b(?:under any circumstances|even if|including when)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "User",
+      "description_template": "The user may have limited contractual options to recover charges after service failure or cancellation.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Define refund eligibility, process, timing, and exceptions."
+    },
+    {
+      "id": "DIGITAL_PLATFORM_LIABILITY",
+      "version": "2.0",
+      "name": "Broad platform liability disclaimer",
+      "risk_type": "liability_disclaimer",
+      "applies_to_clause_types": [
+        "liability",
+        "limitation_of_liability"
+      ],
+      "patterns": [
+        "\\b(?:we|the platform|provider) (?:shall|will) not be liable\\b.{0,85}\\b(?:any loss|any damages|all claims)\\b.{0,55}\\b(?:whatsoever|under any circumstances|even if)\\b"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "User",
+      "description_template": "The disclaimer may narrow the contractual remedies available to users.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "List the excluded losses, preserve specified remedies, and clarify exceptions."
+    },
+    {
+      "id": "DIGITAL_UNRESTRICTED_TRANSFERS",
+      "version": "2.0",
+      "name": "Unrestricted overseas data transfers",
+      "risk_type": "unrestricted_data_transfer",
+      "applies_to_clause_types": [
+        "data_protection",
+        "privacy"
+      ],
+      "patterns": [
+        "\\b(?:transfer|store|process)\\b.{0,45}\\b(?:personal data|user data)\\b.{0,45}\\b(?:any country|any jurisdiction|anywhere in the world)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "User",
+      "description_template": "The wording leaves data destinations and safeguards open.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Identify transfer destinations, recipients, safeguards, and notice terms."
+    }
+  ]
+}

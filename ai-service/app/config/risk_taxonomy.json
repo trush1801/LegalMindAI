@@ -1,0 +1,214 @@
+{
+  "version": "2.0",
+  "labels": {
+    "payment": [
+      "\\b(?:pay(?:s|ment|able|ing)?|invoices?|fees?|charges?|repayment|monthly rent|rent payable)\\b",
+      "भुगतान|ऋण|किश्त|ચુકવ|ભાડું"
+    ],
+    "compensation": [
+      "\\b(?:salary|wages|remuneration|compensation|bonus)\\b",
+      "वेतन|सैलरी|પગાર"
+    ],
+    "termination": [
+      "\\b(?:terminat\\w*|dismiss\\w*|cancell?ation|end employment)\\b",
+      "समाप्त|बर्खास्त|સમાપ્ત|રદ"
+    ],
+    "confidentiality": [
+      "\\b(?:confidential\\w*|unauthori[sz]ed disclosure|non.disclosure)\\b",
+      "गोपनीय|ગોપનીય"
+    ],
+    "intellectual_property": [
+      "\\b(?:intellectual property|work product|inventions?|copyright|patents?|license to use)\\b",
+      "बौद्धिक संपदा|બૌદ્ધિક સંપત્તિ"
+    ],
+    "indemnity": [
+      "\\bindemni\\w*|\\bhold harmless\\b",
+      "क्षतिपूर्ति|ક્ષતિપૂર્તિ"
+    ],
+    "liability": [
+      "\\b(?:liabilit\\w*|liable|damages|indemni\\w*|all losses)\\b",
+      "दायित्व|જવાબદારી"
+    ],
+    "limitation_of_liability": [
+      "\\b(?:liability cap|limit(?:ation)? (?:of|on) liability|aggregate liability|liability (?:shall not|will not) exceed)\\b"
+    ],
+    "dispute_resolution": [
+      "\\b(?:disputes?|arbitrat\\w*|mediat\\w*|deadlock)\\b",
+      "विवाद|मध्यस्थता|વિવાદ"
+    ],
+    "arbitration": [
+      "\\barbitrat\\w*",
+      "मध्यस्थता|લવાદ"
+    ],
+    "jurisdiction": [
+      "\\b(?:jurisdiction|exclusive venue|competent courts?)\\b",
+      "क्षेत्राधिकार|અધિકારક્ષેત્ર"
+    ],
+    "governing_law": [
+      "\\b(?:governing law|governed by|laws of|choice of law)\\b",
+      "लागू कानून|લાગુ કાયદો"
+    ],
+    "data_protection": [
+      "\\b(?:personal data|data processing|data protection|data breach|data retention|user data|security incident)\\b",
+      "व्यक्तिगत डेटा|डेटा उल्लंघन|વ્યક્તિગત ડેટા|ડેટા કાઢી"
+    ],
+    "privacy": [
+      "\\b(?:privacy|personal data|personal information|data sharing)\\b",
+      "गोपनीयता नीति|વ્યક્તિગત ડેટા|ગોપનીયતા નીતિ"
+    ],
+    "non_compete": [
+      "\\b(?:non.compete|not compete|competitive business)\\b",
+      "प्रतिस्पर्धा न|સ્પર્ધા ન"
+    ],
+    "non_solicitation": [
+      "\\b(?:non.solicit\\w*|not solicit|solicitation of (?:customers|employees))\\b"
+    ],
+    "employment_obligations": [
+      "\\b(?:employee|employer|employment|job duties|staff)\\b",
+      "कर्मचारी|नियोक्ता|કર્મચારી"
+    ],
+    "warranties": [
+      "\\b(?:warrant(?:s|y|ies)|as is|merchantability)\\b",
+      "गारंटी|બાંયધરી"
+    ],
+    "representations": [
+      "\\b(?:represents? that|representations?|title to the property)\\b"
+    ],
+    "renewal": [
+      "\\b(?:renew\\w*|extend(?:s|ed)? (?:the )?term)\\b",
+      "नवीकरण|નવીકરણ"
+    ],
+    "assignment": [
+      "\\b(?:assign(?:s|ment|ed)?\\s+(?:this\\s+agreement|any\\s+rights|its\\s+rights)|sublet\\w*|sublease|novation|transfer of (?:shares|rights|title|ownership|interests))\\b"
+    ],
+    "force_majeure": [
+      "\\b(?:force majeure|act of god|beyond (?:reasonable |a party's )?control)\\b",
+      "अप्रत्याशित घटना|અણધારી ઘટના"
+    ],
+    "notice": [
+      "\\b(?:(?:writt?en|email|electronic|prior|advance)\\s+notice|notice\\s+(?:shall|will|must)\\s+be|notice period|notice of termination|days?[’']? notice|notification)\\b",
+      "नोटिस|सूचना|નોટિસ|સૂચના"
+    ],
+    "audit_rights": [
+      "\\b(?:right to audit|auditor access|audit rights|inspect the records)\\b"
+    ],
+    "service_levels": [
+      "\\b(?:service levels?|uptime|availability target|service credit|response time)\\b"
+    ],
+    "ownership": [
+      "\\b(?:owns?|ownership|title to|vests in)\\b"
+    ],
+    "compliance": [
+      "\\b(?:statutory compliance|regulatory compliance|compliance program|comply with (?:all )?applicable laws and regulations)\\b",
+      "अनुपालन|પાલન"
+    ],
+    "insurance": [
+      "\\b(?:insurance|insured|insurer|maintain coverage)\\b",
+      "बीमा|વીમા"
+    ],
+    "refund_cancellation": [
+      "\\b(?:refund\\w*|cancell?ation|money back)\\b",
+      "वापसी|परत|પરત|રિફંડ"
+    ],
+    "penalty": [
+      "\\b(?:penalt\\w*|penal|damages|forfeit\\w*|late fee)\\b",
+      "दंड|जुर्माना|દંડ"
+    ],
+    "variation": [
+      "\\b(?:amend(?:s|ed|ment)?|(?:change|modify|revise) (?:the |these |its )?(?:terms|scope|prices?|fees?))\\b",
+      "एकतरफा|संशोधन|શરતો બદલી|એકતરફી"
+    ],
+    "purpose_scope": [
+      "\\b(?:scope of (?:work|services)|statement of work|scope|deliverables?)\\b"
+    ],
+    "deliverables": [
+      "\\b(?:deliverables?|milestones?|specifications|work product)\\b"
+    ],
+    "acceptance": [
+      "\\b(?:acceptance|acceptance tests?|deemed acceptance)\\b"
+    ],
+    "authority": [
+      "\\b(?:power of attorney|authority|authori[sz]e|principal|attorney)\\b",
+      "मुख्तारनामा|પાવર ઓફ એટર્ની"
+    ],
+    "term": [
+      "\\b(?:duration|contract term|agreement (?:continues|expires)|expiry|effective for|in force for)\\b",
+      "अवधि|મુદત"
+    ],
+    "retention": [
+      "\\b(?:data retention|retention period|retain (?:personal |user )?data|retain records|erase|erasure|delete (?:personal |user )?data)\\b",
+      "मिटाने|संग्रहण|કાયમી રીતે રાખ|ડેટા કાઢી"
+    ],
+    "interest": [
+      "\\b(?:interest|annual percentage rate)\\b",
+      "ब्याज|વ્યાજ"
+    ],
+    "repayment": [
+      "\\b(?:repay\\w*|instal[l]?ments?|amorti[sz]ation)\\b",
+      "पुनर्भुगतान|किश्त|હપ્તા"
+    ],
+    "training_bond": [
+      "\\b(?:training|service) bond\\b"
+    ],
+    "deposit": [
+      "\\b(?:security deposit|deposit)\\b",
+      "जमा राशि|ડિપોઝિટ"
+    ],
+    "rent": [
+      "\\b(?:monthly rent|lease rent|rent is|payment of rent|rent payable)\\b",
+      "किराया|ભાડું"
+    ],
+    "security_deposit": [
+      "\\b(?:security deposit|refundable deposit|advance deposit)\\b",
+      "जमा राशि|ડિપોઝિટ"
+    ],
+    "maintenance": [
+      "\\b(?:maintenance|repairs?|upkeep|structural repair)\\b"
+    ],
+    "access_rights": [
+      "\\b(?:right of entry|access rights|inspect the premises)\\b"
+    ],
+    "obligations": [
+      "\\b(?:obligations?|covenants?|duties|undertakes? to)\\b"
+    ],
+    "non_disclosure": [
+      "\\b(?:non.disclosure|shall not disclose)\\b"
+    ],
+    "cybersecurity": [
+      "\\b(?:security controls?|encryption|cybersecurity|security breach|unauthorized access)\\b"
+    ],
+    "governance": [
+      "\\b(?:reserved matters|shareholders?|director|governance|deadlock|vot(?:e|ing))\\b"
+    ],
+    "definition": [
+      "\\b(?:means|shall mean|is defined as)\\b"
+    ],
+    "digital_access": [
+      "\\b(?:user account|online account|service account|access to the service|platform access|login credentials)\\b"
+    ],
+    "remedies": [
+      "\\b(?:remedies|relief|injunction|redress|specific performance)\\b"
+    ],
+    "waiver": [
+      "\\b(?:waive(?:s|d|r)?|relinquish(?:es|ed)?)\\b"
+    ]
+  },
+  "risk_categories": [
+    "financial", "payment", "termination", "liability", "indemnification",
+    "confidentiality", "data_privacy", "cybersecurity", "intellectual_property",
+    "employment", "compliance", "regulatory", "contractual", "operational",
+    "dispute_litigation", "jurisdiction", "performance", "penalty",
+    "property", "governance", "fraud_misrepresentation", "procedural", "statutory"
+  ],
+  "scoring": {
+    "bands": {
+      "informational": 0,
+      "low": 15,
+      "medium": 35,
+      "high": 60,
+      "critical": 80
+    },
+    "corroboration_points": 3,
+    "max_additional_points": 12
+  }
+}

@@ -3,10 +3,19 @@
 // Upload | List | Get | Delete | Types
 // ============================================================
 const fs = require('fs');
+const { snapshot } = require('../services/processingProgress');
 const path = require('path');
-const { DocumentMetadata } = require('../models');
+const config = require('../config/env');
+const { DocumentMetadata, ProcessingJob } = require('../models');
+const { enqueueProcessingJob } = require('../services/processingJob.service');
+const {
+  resolveMaxUploadSizeMB,
+  cleanupTempFile,
+} = require('../middleware/upload.middleware');
 const {
   validateDocumentType,
+  isPathInsideDirectory,
+  renderDocumentPage,
   createDocumentRecord,
   sendToAIService,
   retryDocumentProcessing,
@@ -38,6 +47,7 @@ const uploadDocument = async (req, res) => {
     // 1. Validate document type
     const typeValidation = validateDocumentType(documentType, documentSubtype);
     if (!typeValidation.valid) {
+      cleanupTempFile(req.file?.path);
       return res.status(400).json({
         success: false,
         error: {
@@ -55,38 +65,28 @@ const uploadDocument = async (req, res) => {
       typeValidation.subtype
     );
 
-    // 3. Send to FastAPI AI service for processing (async — don't wait)
-    // Processing happens in background
-    // Status updates from 'pending' → 'processing' → 'completed'/'failed'
-    sendToAIService(
-      document._id.toString(),
-      req.user._id.toString(),
-      document.filePath,
-      {
-        documentType: document.documentType,
-        originalName: document.originalName,
-        fileFormat:   document.fileFormat,
-      }
-    ).catch((err) => {
-      console.error(`❌ Document ${document._id} AI processing error:`, err.message);
-    });
+    // 3. Enqueue durable persistent processing job in MongoDB
+    const { job } = await enqueueProcessingJob(document);
 
-    // 4. Respond immediately — processing continues in background
+    // 4. Respond promptly with documentId + jobId
     const docIdStr = document._id.toString();
     res.status(201).json({
       success: true,
-      message: 'Document uploaded successfully. Processing has started.',
+      message: 'Document uploaded successfully. Processing job queued.',
       documentId: docIdStr,
+      jobId:      job.jobId,
       id: docIdStr,
       _id: docIdStr,
       data: {
         documentId: docIdStr,
+        jobId:      job.jobId,
         id:         docIdStr,
         _id:        docIdStr,
         document: {
           _id:              docIdStr,
           id:               docIdStr,
           documentId:       docIdStr,
+          activeJobId:      job.jobId,
           originalName:     document.originalName,
           fileFormat:       document.fileFormat,
           fileSize:         document.fileSize,
@@ -101,6 +101,7 @@ const uploadDocument = async (req, res) => {
     });
 
   } catch (error) {
+    cleanupTempFile(req.file?.path);
     console.error('Upload document error:', error);
     res.status(500).json({
       success: false,
@@ -182,22 +183,11 @@ const getDocumentStatus = async (req, res) => {
   try {
     // req.document is already fetched & ownership-verified by requireDocumentOwnership middleware
     const document = req.document;
+    const job = document.activeJobId
+      ? await ProcessingJob.findOne({ jobId: document.activeJobId }).lean().catch(() => null)
+      : null;
 
-    res.status(200).json({
-      success: true,
-      data: {
-        documentId:           req.params.id,
-        processingStatus:     document.processingStatus,
-        processingStage:      document.processingStage || (document.processingStatus === 'completed' ? 'completed' : document.processingStatus === 'failed' ? 'failed' : 'extracting'),
-        processingProgress:   document.processingProgress !== undefined && document.processingProgress !== null ? document.processingProgress : (document.processingStatus === 'completed' ? 100 : 0),
-        processingDurationMs: document.processingDurationMs,
-        retryCount:           document.retryCount || 0,
-        lastRetriedAt:        document.lastRetriedAt,
-        processingError:      document.processingError,
-        detectedLanguage:     document.detectedLanguage,
-        updatedAt:            document.updatedAt,
-      },
-    });
+    res.status(200).json({ success: true, data: snapshot(document, job) });
 
   } catch (error) {
     res.status(500).json({
@@ -210,10 +200,15 @@ const getDocumentStatus = async (req, res) => {
 // ── POST /api/documents/:id/retry ─────────────────────────
 const retryDocument = async (req, res) => {
   try {
+    const languageOverride = req.body?.languageOverride;
+    if (languageOverride !== undefined && ![null, 'en', 'hi', 'gu'].includes(languageOverride)) {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_LANGUAGE', message: 'Unsupported document language.' } });
+    }
     const result = await retryDocumentProcessing(
       req.params.id,
       req.user._id,
-      req.user.role
+      req.user.role,
+      { languageOverride }
     );
 
     if (!result.found) {
@@ -242,6 +237,7 @@ const retryDocument = async (req, res) => {
       message: 'Document analysis pipeline restarted successfully.',
       data: {
         documentId:         result.document._id,
+        jobId:              result.jobId || null,
         processingStatus:   result.document.processingStatus,
         processingStage:    result.document.processingStage,
         processingProgress: result.document.processingProgress,
@@ -282,24 +278,31 @@ const removeDocument = async (req, res) => {
       });
     }
 
+    if (result.error) {
+      return res.status(409).json({ success: false, message: result.error });
+    }
     res.status(200).json({
       success: true,
       message: 'Document deleted successfully.',
     });
 
   } catch (error) {
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      error: { code: 'DELETE_FAILED', message: 'Failed to delete document.' },
+      error: { code: 'DELETE_FAILED', message: error.status ? error.message : 'Failed to delete document.' },
     });
   }
 };
 
 // ── GET /api/documents/types ──────────────────────────────
-const listDocumentTypes = (req, res) => {
+const listDocumentTypes = async (req, res) => {
+  const maxUploadSizeMB = await resolveMaxUploadSizeMB();
   res.status(200).json({
     success: true,
-    data:    { documentTypes: getDocumentTypes() },
+    data: {
+      documentTypes: getDocumentTypes(),
+      maxUploadSizeMB,
+    },
   });
 };
 
@@ -328,20 +331,23 @@ const chatWithDocument = async (req, res, next) => {
   try {
     const documentId = req.params.id;
     const userId = req.user._id;
-    const queryText = (req.body.query || req.body.question || '').trim();
+    const question = req.body.query || req.body.question;
+    const queryText = typeof question === 'string' ? question.trim() : '';
 
-    if (!queryText || queryText.length < 2) {
+    if (queryText.length < 2 || queryText.length > 4000) {
       return res.status(400).json({
         success: false,
         error: 'INVALID_QUESTION',
-        message: 'Please provide a valid question (min 2 characters).',
+        message: 'Please provide a question between 2 and 4000 characters.',
       });
     }
 
     const outcome = await askDocumentQuestion(
       documentId,
       userId,
-      queryText
+      queryText,
+      req.user.role,
+      { conversationId: req.body.conversationId, language: req.body.language, savedLanguage: req.user.preferredLanguage, party: req.body.party }
     );
 
     if (outcome && outcome.found === false) {
@@ -386,22 +392,58 @@ const chatWithDocument = async (req, res, next) => {
 // Add to backend/node-server/src/controllers/document.controller.js
 
 const ChatHistory = require('../models/ChatHistory.model');
+const { visibleChatMessages } = require('../services/chatValidation');
+const { DEFAULT_CONVERSATION, CONVERSATION_ID, messagesForConversation,
+  selectedConversation, listConversations, newConversation } = require('../services/chatContext');
 
 const getChatHistory = async (req, res, next) => {
   try {
+    if (req.document?.isDeleted || req.document?.deletionPending) {
+      return res.status(404).json({ success: false, message: 'Document not found.' });
+    }
     const { id } = req.params;
     const chat = await ChatHistory.findOne({ documentId: id, userId: req.user._id });
+    const conversationId = req.query.conversationId ?? DEFAULT_CONVERSATION;
+    if (typeof conversationId !== 'string' || !CONVERSATION_ID.test(conversationId)) {
+      return res.status(400).json({ success: false, message: 'Invalid conversation.' });
+    }
+    if (!selectedConversation(chat, conversationId)) {
+      return res.status(404).json({ success: false, message: 'Conversation not found.' });
+    }
+    const messages = visibleChatMessages(messagesForConversation(chat?.messages, conversationId), id);
     res.json({
       success: true,
       data: {
-        messages: chat?.messages || [],
-        totalMessages: chat?.totalMessages != null ? chat.totalMessages : (chat?.messages?.length || 0),
+        messages,
+        totalMessages: messages.length,
+        conversationId,
+        conversations: listConversations(chat),
       },
     });
   } catch (err) {
     next(err);
   }
 };
+
+const createChatConversation = async (req, res, next) => {
+  try {
+    if (req.document?.isDeleted || req.document?.deletionPending) {
+      return res.status(404).json({ success: false, message: 'Document not found.' });
+    }
+    const scope = { documentId: req.params.id, userId: req.user._id };
+    const conversation = newConversation(req.body?.title);
+    try {
+      await ChatHistory.updateOne(scope, { $push: { conversations: conversation } }, { upsert: true });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      await ChatHistory.updateOne(scope, { $push: { conversations: conversation } });
+    }
+    res.status(201).json({ success: true, data: conversation });
+  } catch (error) {
+    next(error);
+  }
+};
+
 
 const streamDocumentFile = async (req, res) => {
   try {
@@ -415,10 +457,10 @@ const streamDocumentFile = async (req, res) => {
 
     let targetPath = document.filePath;
     if (targetPath && !path.isAbsolute(targetPath)) {
-      targetPath = path.resolve(__dirname, '../../../../', targetPath);
+      targetPath = path.resolve(config.PROJECT_ROOT, targetPath);
     }
 
-    if (targetPath && fs.existsSync(targetPath)) {
+    if (targetPath && isPathInsideDirectory(config.STORAGE_DIR, targetPath) && fs.existsSync(targetPath)) {
       res.setHeader('Content-Type', document.mimeType || 'application/octet-stream');
       res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(document.originalName)}"`);
       return fs.createReadStream(targetPath).pipe(res);
@@ -445,6 +487,27 @@ const streamDocumentFile = async (req, res) => {
   }
 };
 
+const streamDocumentPage = async (req, res) => {
+  const page = Number(req.params.page);
+  if (!Number.isSafeInteger(page) || page < 1) return res.sendStatus(400);
+  try {
+    const image = await renderDocumentPage(req.document, page);
+    const rev = req.document?.documentRevision || `v${req.document?.version || 1}`;
+    const etag = `"${req.document._id}-${String(rev).replace(/[^a-zA-Z0-9._-]/g, '')}-p${page}"`;
+    return res
+      .set('Cache-Control', 'private, max-age=3600')
+      .set('ETag', etag)
+      .type('png')
+      .send(image);
+  } catch (error) {
+    const code = error.response?.status || error.status;
+    if (code === 400) return res.sendStatus(400);
+    if (code === 403) return res.sendStatus(403);
+    if (code === 404) return res.sendStatus(404);
+    return res.sendStatus(503);
+  }
+};
+
 // ── POST /api/documents/:id/versions ───────────────────────
 const uploadDocumentVersion = async (req, res) => {
   try {
@@ -466,29 +529,20 @@ const uploadDocumentVersion = async (req, res) => {
       documentSubtype
     );
 
-    // Asynchronously dispatch to FastAPI AI pipeline
-    sendToAIService(
-      newVersionDoc._id.toString(),
-      req.user._id.toString(),
-      newVersionDoc.filePath,
-      {
-        documentType: newVersionDoc.documentType,
-        originalName: newVersionDoc.originalName,
-        fileFormat:   newVersionDoc.fileFormat,
-      }
-    ).catch((err) => {
-      console.error(`❌ Version ${newVersionDoc._id} AI processing error:`, err.message);
-    });
+    // Enqueue durable background revision processing job
+    const { job } = await enqueueProcessingJob(newVersionDoc);
 
     const vDocIdStr = newVersionDoc._id.toString();
     res.status(201).json({
       success: true,
-      message: `Version ${newVersionDoc.version} uploaded successfully. Processing initiated.`,
+      message: `Version ${newVersionDoc.version} uploaded successfully. Processing job queued.`,
       documentId: vDocIdStr,
+      jobId:      job.jobId,
       id: vDocIdStr,
       _id: vDocIdStr,
       data: {
         documentId:     vDocIdStr,
+        jobId:          job.jobId,
         id:             vDocIdStr,
         _id:            vDocIdStr,
         document:       newVersionDoc,
@@ -496,6 +550,7 @@ const uploadDocumentVersion = async (req, res) => {
       },
     });
   } catch (error) {
+    cleanupTempFile(req.file?.path);
     console.error('Upload document version error:', error);
     res.status(error.status || 500).json({
       success: false,
@@ -810,15 +865,40 @@ const getUserActivityFeedHandler = async (req, res) => {
   }
 };
 
-// ── GET /api/documents/obligations/upcoming ───────────────────
+// ── GET /api/documents/obligations/upcoming & /api/obligations/upcoming ──────
 const getUpcomingUserObligationsHandler = async (req, res) => {
   try {
-    const upcoming = await getUpcomingUserObligations(req.user._id);
+    const upcoming = await getUpcomingUserObligations(req.user._id, req.query || {});
     const obligations = Array.isArray(upcoming) ? upcoming : (upcoming.obligations || []);
+    const timeline = Array.isArray(upcoming.timeline) ? upcoming.timeline : obligations;
     const processingCount = upcoming.processingCount || 0;
     res.status(200).json({
       success: true,
-      data: { obligations, processingCount },
+      data: {
+        obligations,
+        timeline,
+        summary: upcoming.summary || {
+          total: obligations.length,
+          explicitDates: 0,
+          relativeDurations: 0,
+          conditionalTriggers: 0,
+          recurringObligations: 0,
+          undeterminedDates: 0,
+          inferredOrConditional: 0,
+          overdueCount: 0,
+          activeRemindersCount: 0,
+        },
+        reminders: upcoming.reminders || [],
+        pagination: upcoming.pagination || {
+          page: 1,
+          limit: obligations.length || 20,
+          total: obligations.length,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        },
+        processingCount,
+      },
     });
   } catch (error) {
     console.error('Get upcoming user obligations error:', error);
@@ -840,7 +920,9 @@ module.exports = {
   adminListDocuments,
   chatWithDocument,
   getChatHistory,
+  createChatConversation,
   streamDocumentFile,
+  streamDocumentPage,
   uploadDocumentVersion,
   listDocumentVersions,
   compareDocumentsHandler,

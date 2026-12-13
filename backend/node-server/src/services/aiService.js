@@ -27,14 +27,42 @@ const chainTest = async () => {
 
 const geminiProbe = async () => {
   try {
-    const res = await aiServiceClient.get('/health/gemini-probe');
+    const res = await aiServiceClient.get('/health/gemini-probe', { timeout: 5000 });
     return res.data;
   } catch (err) {
     return {
       success: false,
       configured: false,
-      status: 'unreachable',
+      status: 'unavailable',
       error: err.message,
+    };
+  }
+};
+
+const nlpModelHealth = async () => {
+  try {
+    const res = await aiServiceClient.get('/health/nlp-model', { timeout: 5000 });
+    return res.data;
+  } catch {
+    return {
+      enabled: false,
+      initialization_status: 'unavailable',
+      lifecycle_state: 'unavailable',
+      task_heads: { ner: 'unavailable', clauses: 'unavailable' },
+    };
+  }
+};
+
+const qdrantHealth = async () => {
+  try {
+    const res = await aiServiceClient.get('/health/qdrant', { timeout: 5000 });
+    return res.data;
+  } catch (err) {
+    return {
+      success: false,
+      status: 'unavailable',
+      mode: err.response?.data?.mode || null,
+      collection: err.response?.data?.collection || null,
     };
   }
 };
@@ -43,6 +71,8 @@ module.exports = {
   checkAIServiceHealth,
   chainTest,
   geminiProbe,
+  nlpModelHealth,
+  qdrantHealth,
   aiServiceClient,
   post: (url, data, conf) => aiServiceClient.post(url, data, conf),
   get: (url, conf) => aiServiceClient.get(url, conf),

@@ -10,11 +10,11 @@ import {
   Lightbulb,
   Search,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   Users,
 } from 'lucide-react';
 import ContractObligationsTimeline from './ContractObligationsTimeline';
+import RiskAnalysisPanel from './RiskAnalysisPanel';
 
 export default function IntelligenceWorkspacePane({
   document = {},
@@ -22,7 +22,7 @@ export default function IntelligenceWorkspacePane({
   analysis = null,
   risk = null,
   onSelectEvidence = () => {},
-  _activeEvidence = null,
+  activeEvidence = null,
   isCollapsed = false,
   onToggleCollapse = () => {},
 }) {
@@ -45,7 +45,6 @@ export default function IntelligenceWorkspacePane({
   });
   const [clauseSearch, setClauseSearch] = useState('');
   const [clauseFilter, setClauseFilter] = useState('ALL');
-  const [riskSeverityFilter, setRiskSeverityFilter] = useState('ALL');
 
   // Normalize data structures
   const summaryObj = analysis?.summary && typeof analysis.summary === 'object' ? analysis.summary : {};
@@ -76,17 +75,6 @@ export default function IntelligenceWorkspacePane({
 
   // Risk findings
   const riskRecord = Array.isArray(risk) ? risk[0] : risk;
-  const overallRiskScore =
-    riskRecord?.overallRiskScore ??
-    analysis?.overallRiskScore ??
-    riskRecord?.riskScore ??
-    0;
-  const overallRiskLevel = (
-    riskRecord?.overallRiskLevel ||
-    riskRecord?.riskLevel ||
-    'low'
-  ).toLowerCase();
-
   const flaggedClauses = Array.isArray(riskRecord?.flaggedClauses)
     ? riskRecord.flaggedClauses
     : Array.isArray(riskRecord?.findings)
@@ -95,16 +83,18 @@ export default function IntelligenceWorkspacePane({
     ? riskRecord.riskFindings
     : [];
 
-  // Recommendations: extract from flaggedClauses suggestions
+  // Recommendations: extract from flaggedClauses suggestions with 4-part anatomy
   const recommendations = flaggedClauses
-    .filter((f) => f && (f.suggestion || f.recommendation))
+    .filter((f) => f && (f.suggestedImprovement || f.suggested_improvement || f.suggestion || f.recommendation))
     .map((f, idx) => ({
-      id: f._id || idx,
+      id: f._id || f.riskId || idx,
       clauseType: f.clauseType || f.category || 'Contract Clause',
-      clauseText: f.clauseText || f.text || '',
-      suggestion: f.suggestion || f.recommendation || '',
-      reason: f.reason || f.explanation || f.description || '',
+      clauseText: f.originalWording || f.original_wording || f.clauseText || f.text || '',
+      concern: f.identifiedConcern || f.identified_concern || f.contractualConcern || f.reason || f.explanation || '',
+      impact: f.potentialImpact || f.potential_impact || f.commercialImpact || '',
+      suggestion: f.suggestedImprovement || f.suggested_improvement || f.suggestion || f.recommendation || '',
       riskLevel: f.riskLevel || f.severity || 'medium',
+      validationStatus: f.validationStatus || f.validation_status || 'SUPPORTED',
       page: f.page || f.page_number || null,
       section: f.section || null,
     }));
@@ -112,13 +102,13 @@ export default function IntelligenceWorkspacePane({
   // Filtering clauses
   const availableClauseTypes = [
     'ALL',
-    ...new Set(clauses.map((c) => c.clauseType || c.type).filter(Boolean)),
+    ...new Set(clauses.flatMap((c) => [c.clauseType || c.type, ...(c.labels || [])]).filter(Boolean)),
   ];
 
   const filteredClauses = clauses.filter((c) => {
     const type = c.clauseType || c.type || '';
     const text = c.clauseText || c.text || '';
-    const matchType = clauseFilter === 'ALL' || type === clauseFilter;
+    const matchType = clauseFilter === 'ALL' || type === clauseFilter || c.labels?.includes(clauseFilter);
     const matchSearch =
       !clauseSearch ||
       text.toLowerCase().includes(clauseSearch.toLowerCase()) ||
@@ -126,26 +116,16 @@ export default function IntelligenceWorkspacePane({
     return matchType && matchSearch;
   });
 
-  // Filtering risk findings
-  const filteredRiskFindings = flaggedClauses.filter((f) => {
-    if (riskSeverityFilter === 'ALL') return true;
-    const lev = (f.riskLevel || f.severity || '').toLowerCase();
-    return lev === riskSeverityFilter.toLowerCase();
-  });
-
   const getSeverityBadge = (level) => {
     const s = (level || 'low').toLowerCase();
     if (s === 'critical') return <span className="badge badge-critical">CRITICAL RISK</span>;
     if (s === 'high') return <span className="badge badge-danger">HIGH RISK</span>;
     if (s === 'medium') return <span className="badge badge-warning">MEDIUM RISK</span>;
+    if (s === 'informational') return <span className="badge badge-neutral">INFORMATIONAL</span>;
     return <span className="badge badge-success">LOW RISK</span>;
   };
 
-  const getConfidenceBadge = (conf) => {
-    if (typeof conf !== 'number') return null;
-    const pct = Math.round(conf * 100);
-    return <span className="badge badge-neutral text-mono">{pct}% CONFIDENCE</span>;
-  };
+
 
   if (isCollapsed) {
     return (
@@ -182,6 +162,79 @@ export default function IntelligenceWorkspacePane({
     );
   }
 
+  const profile = analysis?.classification?.profile_analysis;
+  if (profile?.contract_analysis === false) {
+    const evidenceRows = (entries) => entries.map((entry) => (
+      <li key={entry.evidence_id} className="mb-3">
+        {entry.number && <strong>{entry.kind.replaceAll('_', ' ')} {entry.number} </strong>}
+        <span>{entry.original_text.trim().slice(0, 280)}</span>
+        {entry.page && (
+          <button type="button" className="btn btn-secondary btn-xs"
+            onClick={() => onSelectEvidence({
+              text: entry.original_text.trim(),
+              page: entry.page ?? null,
+              section: entry.number || null,
+              clauseId: entry.evidence_id || null,
+              charStart: Number.isSafeInteger(entry.char_start) ? entry.char_start : null,
+              charEnd: Number.isSafeInteger(entry.char_end) ? entry.char_end : null,
+            })}>
+            Original page {entry.page}
+          </button>
+        )}
+      </li>
+    ));
+    return (
+      <div className="split-pane-card" id="intelligence-workspace-pane">
+        <div className="split-pane-header">
+          <h3 className="split-pane-title">{profile.category}</h3>
+          {(!isCollapsed && (onToggleCollapse !== undefined)) && (
+            <button type="button" className="btn btn-secondary btn-xs" onClick={onToggleCollapse}>Focus analysis</button>
+          )}
+        </div>
+        <div className="split-pane-content">
+          <p>{profile.subtype}</p>
+          {Object.entries({ ...profile.court_record, ...profile.statutory_record, ...profile.litigation_record }).filter(([, entries]) => entries.length > 0).map(([field, entries]) => (
+            <section key={field}>
+              <h4>{field.replaceAll('_', ' ')}</h4>
+              <ul>{evidenceRows(entries)}</ul>
+            </section>
+          ))}
+          {profile.completeness_checks?.length > 0 && (
+            <section className="mt-4">
+              <h4>Document Completeness Checklist ({profile.completeness_checks.length})</h4>
+              <ul>
+                {profile.completeness_checks.map((chk) => (
+                  <li key={chk.id || chk.name} className="mb-2">
+                    <strong>{chk.name}</strong> · <span className="badge badge-neutral">{chk.status}</span>
+                    {chk.details && <div className="text-xs muted">{chk.details}</div>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {entities.length > 0 && (
+            <section className="mt-4">
+              <h4>Extracted Legal Entities ({entities.length})</h4>
+              <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+                {entities.slice(0, 24).map((ent, idx) => (
+                  <span key={idx} className="badge badge-neutral text-mono">
+                    [{ent.label}] {ent.text}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+          {profile.structure.length > 0 && (
+            <details><summary>Document structure ({profile.structure.length})</summary>
+              <ul>{evidenceRows(profile.structure)}</ul>
+            </details>
+          )}
+          {profile.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="split-pane-card" id="intelligence-workspace-pane">
       {/* Pane Top Header */}
@@ -190,6 +243,11 @@ export default function IntelligenceWorkspacePane({
           <Sparkles size={16} color="var(--color-primary)" />
           <h3 className="split-pane-title">Intelligence Findings</h3>
           <span className="source-badge-tag text-mono">7 SECTIONS</span>
+          {activeEvidence && (
+            <span className="badge badge-primary text-mono" style={{ fontSize: '10px' }}>
+              SOURCE ACTIVE
+            </span>
+          )}
         </div>
 
         <div className="flex-center gap-2">
@@ -370,7 +428,11 @@ export default function IntelligenceWorkspacePane({
                   2. Key Contractual Clauses ({clauses.length})
                 </h4>
               </div>
-              <span className="badge badge-neutral text-mono">LEGAL-BERT</span>
+              <span className="badge badge-neutral text-mono">
+                {metadata?.legalNlp?.status === 'completed' || metadata?.legalNlp?.status === 'partially_completed'
+                  ? 'INLEGALBERT + RULES'
+                  : 'RULE ENGINE'}
+              </span>
             </div>
 
             {/* Filtering Controls */}
@@ -418,16 +480,22 @@ export default function IntelligenceWorkspacePane({
               <div style={{ display: 'grid', gap: '0.75rem' }}>
                 {filteredClauses.map((clause, idx) => {
                   const clauseType = clause.clauseType || clause.type || 'Provision';
+                  const clauseTitle = clause.clauseName || clause.originalHeading || clauseType;
                   const clauseText = clause.clauseText || clause.text || '';
                   const pageNum = clause.page || null;
                   const section = clause.section || null;
+                  const parentSec = clause.parentSectionId || clause.sourceSpan?.parent_section || null;
+                  const confidencePct = typeof clause.confidence === 'number' ? Math.round(clause.confidence * 100) : null;
+                  const evidenceStatus = clause.evidenceStatus || (clause.sourceSpan ? 'VERIFIED_EXACT' : 'UNVERIFIED');
+                  const extraLabels = (clause.labels || []).filter((label) => label && label !== clauseType);
+                  const relatedRisks = clause.relatedRiskIds || [];
 
                   return (
-                    <div key={idx} className="clause-item-card">
-                      <div className="flex-center justify-between mb-2">
-                        <div className="flex-center gap-2">
+                    <div key={clause.clauseId || idx} className="clause-item-card">
+                      <div className="flex-center justify-between mb-2" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div className="flex-center gap-2" style={{ flexWrap: 'wrap' }}>
                           <span className="badge badge-neutral" style={{ fontWeight: 700 }}>
-                            {clauseType.toUpperCase()}
+                            {clauseTitle.toUpperCase()}
                           </span>
                           {pageNum && (
                             <span className="badge badge-neutral text-mono" style={{ fontSize: '10px' }}>
@@ -436,21 +504,43 @@ export default function IntelligenceWorkspacePane({
                           )}
                           {section && (
                             <span className="text-xs text-mono muted">
-                              {section}
+                              §{section}{parentSec ? ` (under §${parentSec})` : ''}
                             </span>
                           )}
+                          {confidencePct !== null && (
+                            <span className="badge badge-neutral text-mono" style={{ fontSize: '10px' }}>
+                              {confidencePct}% CONF
+                            </span>
+                          )}
+                          <span
+                            className={`badge ${evidenceStatus === 'VERIFIED_EXACT' ? 'badge-success' : 'badge-warning'}`}
+                            style={{ fontSize: '10px' }}
+                          >
+                            {evidenceStatus === 'VERIFIED_EXACT' ? 'VERIFIED EVIDENCE' : 'NEEDS REVIEW'}
+                          </span>
                         </div>
 
-                        <div className="flex-center gap-2">
-                          {getConfidenceBadge(clause.confidence)}
+                        <div className="flex-center gap-2" style={{ flexWrap: 'wrap' }}>
+                          {extraLabels.map((label) => (
+                            <span className="badge badge-neutral" key={label}>{label.replaceAll('_', ' ')}</span>
+                          ))}
+                          {relatedRisks.length > 0 && (
+                            <span className="badge badge-warning text-mono" style={{ fontSize: '10px' }}>
+                              {relatedRisks.length} RISK LINKED
+                            </span>
+                          )}
                           <button
                             className="btn btn-secondary btn-xs flex-center gap-1"
                             onClick={() =>
                               onSelectEvidence({
-                                page: pageNum,
-                                section,
                                 text: clauseText,
-                                clauseId: clause._id || idx,
+                                page: pageNum ?? null,
+                                section: section || null,
+                                clauseId: clause.clauseId || clause._id || String(idx),
+                                charStart: Number.isSafeInteger(clause.charStart ?? clause.sourceSpan?.char_start)
+                                  ? (clause.charStart ?? clause.sourceSpan?.char_start) : null,
+                                charEnd: Number.isSafeInteger(clause.charEnd ?? clause.sourceSpan?.char_end)
+                                  ? (clause.charEnd ?? clause.sourceSpan?.char_end) : null,
                               })
                             }
                             title="Navigate directly to source passage in document viewer"
@@ -464,6 +554,14 @@ export default function IntelligenceWorkspacePane({
                       <div className="source-verbatim-box">
                         "{clauseText}"
                       </div>
+
+                      {((clause.relatedDates?.length > 0) || (clause.relatedAmounts?.length > 0) || clause.detectionMethod) && (
+                        <div className="flex gap-2 mt-2 text-xs muted" style={{ flexWrap: 'wrap' }}>
+                          {clause.detectionMethod && <span className="text-mono">Method: {clause.detectionMethod}</span>}
+                          {clause.relatedDates?.length > 0 && <span>Dates: {clause.relatedDates.slice(0, 3).join(', ')}</span>}
+                          {clause.relatedAmounts?.length > 0 && <span>Amounts: {clause.relatedAmounts.slice(0, 3).join(', ')}</span>}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -472,134 +570,16 @@ export default function IntelligenceWorkspacePane({
           </div>
         )}
 
-        {/* Section 3: Risk Findings */}
         {(activeTab === 'risk' || activeTab === 'all') && (
-          <div className="mb-6" id="intel-section-risk">
-            <div className="flex-center justify-between mb-3 pb-2" style={{ borderBottom: '1px solid var(--color-border)' }}>
-              <div className="flex-center gap-2">
-                <ShieldAlert size={15} color="var(--color-primary)" />
-                <h4 style={{ margin: 0, fontSize: '0.875rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  3. Risk Findings ({flaggedClauses.length})
-                </h4>
-              </div>
-              <span className="badge badge-neutral text-mono">STATUTORY AUDIT</span>
-            </div>
-
-            {/* Scorecard Gauge Banner */}
-            <div className="risk-score-card mb-4" style={{ padding: '1rem' }}>
-              <div className={`risk-circle-badge ${overallRiskScore >= 75 ? 'risk-bg-critical' : overallRiskScore >= 50 ? 'risk-bg-high' : overallRiskScore >= 25 ? 'risk-bg-medium' : 'risk-bg-low'}`}>
-                <span className="score-val">{overallRiskScore}</span>
-                <span className="score-label">/ 100</span>
-              </div>
-              <div style={{ flex: 1 }}>
-                <div className="flex-center gap-2">
-                  {getSeverityBadge(overallRiskLevel)}
-                  <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>
-                    {overallRiskLevel.toUpperCase()} RISK EXPOSURE
-                  </span>
-                </div>
-                <p className="text-xs muted" style={{ margin: '0.3rem 0 0', lineHeight: '1.5' }}>
-                  Statutory severity calibrated against liability caps, indemnification scopes, and termination restrictions.
-                </p>
-              </div>
-            </div>
-
-            {/* Severity Filter Pills */}
-            <div className="flex gap-1 mb-3">
-              {['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((sev) => (
-                <button
-                  key={sev}
-                  className={`workspace-layout-btn ${riskSeverityFilter === sev ? 'active' : ''}`}
-                  onClick={() => setRiskSeverityFilter(sev)}
-                >
-                  {sev}
-                </button>
-              ))}
-            </div>
-
-            {filteredRiskFindings.length === 0 ? (
-              <div className="alert alert-success flex-center gap-2">
-                <CheckCircle2 size={15} />
-                <span>No flagged provisions found for this risk tier.</span>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: '0.75rem' }}>
-                {filteredRiskFindings.map((finding, idx) => {
-                  const severity = finding.riskLevel || finding.severity || 'low';
-                  const category = finding.clauseType || finding.category || 'General';
-                  const pageNum = finding.page || finding.page_number || null;
-                  const section = finding.section || null;
-                  const clauseText = finding.clauseText || finding.text || '';
-                  const explanation = finding.reason || finding.explanation || finding.description || '';
-                  const recommendation = finding.suggestion || finding.recommendation || '';
-
-                  return (
-                    <div key={idx} className={`finding-card severity-${severity.toLowerCase()}`}>
-                      <div className="flex-center justify-between mb-2">
-                        <div className="flex-center gap-2">
-                          {getSeverityBadge(severity)}
-                          <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                            {category.toUpperCase()}
-                          </span>
-                          {pageNum && (
-                            <span className="badge badge-neutral text-mono" style={{ fontSize: '10px' }}>
-                              PAGE {pageNum}
-                            </span>
-                          )}
-                          {section && (
-                            <span className="text-xs text-mono muted">{section}</span>
-                          )}
-                        </div>
-
-                        {clauseText && (
-                          <button
-                            className="btn btn-secondary btn-xs flex-center gap-1"
-                            onClick={() =>
-                              onSelectEvidence({
-                                page: pageNum,
-                                section,
-                                text: clauseText,
-                                id: finding._id || idx,
-                              })
-                            }
-                            title="Jump to flagged excerpt in document"
-                          >
-                            <ExternalLink size={11} />
-                            <span>Locate Evidence</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Explanation */}
-                      {explanation && (
-                        <div className="text-sm mb-2" style={{ color: 'var(--color-text)', lineHeight: '1.5' }}>
-                          <strong>Analysis:</strong> {explanation}
-                        </div>
-                      )}
-
-                      {/* Verbatim Source Quote */}
-                      {clauseText && (
-                        <div>
-                          <span className="text-xs text-mono muted">Flagged Source Text:</span>
-                          <div className="source-verbatim-box" style={{ fontSize: '0.85rem', margin: '0.25rem 0' }}>
-                            "{clauseText}"
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Recommendation if present */}
-                      {recommendation && (
-                        <div className="mt-2 text-xs flex gap-1" style={{ color: 'var(--color-success)', fontWeight: 600 }}>
-                          <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
-                          <span>Guidance: {recommendation}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <RiskAnalysisPanel
+            documentId={document?._id}
+            documentRevision={document?.documentRevision || metadata?.sourceRevision || `v${document?.version || 1}`}
+            documentTitle={document?.originalName}
+            risk={riskRecord}
+            findings={flaggedClauses}
+            provisions={analysis?.missingProvisions}
+            onSelectEvidence={onSelectEvidence}
+          />
         )}
 
         {/* Section 4: Obligations */}
@@ -799,10 +779,12 @@ export default function IntelligenceWorkspacePane({
                           className="btn btn-secondary btn-xs flex-center gap-1"
                           onClick={() =>
                             onSelectEvidence({
-                              page: rec.page,
-                              section: rec.section,
-                              text: rec.clauseText,
-                              id: rec.id,
+                              text: rec.clauseText || '',
+                              page: rec.page ?? null,
+                              section: rec.section || null,
+                              clauseId: rec.clauseId || rec.id || null,
+                              charStart: Number.isSafeInteger(rec.charStart) ? rec.charStart : null,
+                              charEnd: Number.isSafeInteger(rec.charEnd) ? rec.charEnd : null,
                             })
                           }
                         >
@@ -811,6 +793,14 @@ export default function IntelligenceWorkspacePane({
                         </button>
                       )}
                     </div>
+
+                    {/* Concern & Impact */}
+                    {(rec.concern || rec.impact) && (
+                      <div className="text-xs mb-2" style={{ display: 'grid', gap: '0.25rem' }}>
+                        {rec.concern && <div><strong>Identified Concern:</strong> {rec.concern}</div>}
+                        {rec.impact && <div><strong>Potential Impact:</strong> {rec.impact}</div>}
+                      </div>
+                    )}
 
                     {/* Proposed Redline Guidance */}
                     <div
@@ -824,7 +814,7 @@ export default function IntelligenceWorkspacePane({
                     >
                       <div className="flex-center gap-1 text-xs mb-1" style={{ color: 'var(--color-text)', fontWeight: 700 }}>
                         <Lightbulb size={12} />
-                        <span>Proposed Redline / Mitigation:</span>
+                        <span>Suggested Improvement (AI Guidance — Not Contract Wording):</span>
                       </div>
                       <div>{rec.suggestion}</div>
                     </div>
@@ -832,7 +822,7 @@ export default function IntelligenceWorkspacePane({
                     {/* Verbatim Existing Clause */}
                     {rec.clauseText && (
                       <div>
-                        <span className="text-xs text-mono muted">Original Clause Text:</span>
+                        <span className="text-xs text-mono muted">Original Contractual Wording:</span>
                         <div className="source-verbatim-box" style={{ fontSize: '0.85rem', margin: '0.2rem 0' }}>
                           "{rec.clauseText}"
                         </div>

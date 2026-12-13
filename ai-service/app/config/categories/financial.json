@@ -1,0 +1,221 @@
+{
+  "category_id": "financial",
+  "display_name": "Financial & Loan Agreement",
+  "aliases": [
+    "loan",
+    "credit",
+    "financing",
+    "promissory note",
+    "lender",
+    "borrower"
+  ],
+  "detection_keywords": {
+    "en": [
+      "loan agreement",
+      "borrower",
+      "lender",
+      "principal amount",
+      "interest rate",
+      "repayment schedule"
+    ],
+    "hi": [
+      "ऋण समझौता",
+      "उधारकर्ता",
+      "ब्याज दर",
+      "पुनर्भुगतान"
+    ],
+    "gu": [
+      "લોન કરાર",
+      "દેવાદાર",
+      "વ્યાજ દર",
+      "ચુકવણી"
+    ]
+  },
+  "clause_taxonomy": {
+    "principal": [
+      "principal amount",
+      "loan amount"
+    ],
+    "interest": [
+      "interest rate",
+      "floating rate",
+      "penal interest"
+    ],
+    "payment": [
+      "repayment",
+      "installment",
+      "tenure"
+    ],
+    "security": [
+      "guarantee",
+      "security",
+      "collateral"
+    ],
+    "default": [
+      "default",
+      "acceleration",
+      "cross-default"
+    ]
+  },
+  "required_provisions": [
+    "principal amount",
+    "interest rate and reset",
+    "loan tenure",
+    "repayment schedule",
+    "prepayment",
+    "default and cure",
+    "security and guarantees",
+    "fees and charges",
+    "set-off",
+    "dispute resolution"
+  ],
+  "date_duration_labels": {
+    "duration": "loan tenure",
+    "notice": "prepayment notice",
+    "cure": "default cure period",
+    "lock_in": "minimum loan period"
+  },
+  "party_role_labels": [
+    "Lender",
+    "Borrower",
+    "Guarantor"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "lending terms",
+      "note": "Verify applicable lending, interest, and consumer-protection requirements.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "FIN_DISCRETIONARY_RATE",
+      "name": "Interest rate at lender discretion",
+      "applies_to_clause_types": [
+        "interest",
+        "payment"
+      ],
+      "patterns": [
+        "(?i)(?:interest|rate).{0,80}(?:sole discretion|unilaterally determine|change at any time)",
+        "ब्याज दर को एकतरफा बदल सकता"
+      ],
+      "severity": "HIGH",
+      "weight": 7,
+      "party_perspective": "Borrower",
+      "description_template": "The lender may set or change the interest rate unilaterally.",
+      "impact_template": "Debt service costs can increase without a defined index or limit.",
+      "recommendation_template": "Tie rate changes to a transparent benchmark, margin, and notice mechanism.",
+      "confidence": 0.85
+    },
+    {
+      "id": "FIN_PENAL_INTEREST",
+      "name": "Compounding or penal interest",
+      "applies_to_clause_types": [
+        "interest",
+        "payment"
+      ],
+      "patterns": [
+        "(?i)compound(?:ed|ing)? penal interest",
+        "(?i)interest on overdue interest",
+        "(?i)penal interest at.{0,30}%",
+        "दंडात्मक शुल्क"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Borrower",
+      "description_template": "The agreement imposes penal or compounding interest.",
+      "impact_template": "Amounts owed may grow rapidly after a payment delay.",
+      "recommendation_template": "Clarify the rate, compounding frequency, cap, and any applicable legal limits.",
+      "confidence": 0.8
+    },
+    {
+      "id": "FIN_PERSONAL_GUARANTEE",
+      "name": "Personal guarantee or broad security",
+      "applies_to_clause_types": [
+        "security",
+        "liability"
+      ],
+      "patterns": [
+        "(?i)personal guarantee",
+        "(?i)unlimited personal guarantee"
+      ],
+      "severity": "CRITICAL",
+      "weight": 9,
+      "party_perspective": "Guarantor",
+      "description_template": "A personal guarantee exposes an individual to repayment liability.",
+      "impact_template": "Personal assets may be at risk for borrower obligations.",
+      "recommendation_template": "Limit scope, amount, duration, and release conditions for any guarantee.",
+      "confidence": 0.87,
+      "exclusions": [
+        "\\b(?:no|not|without)\\b.{0,55}\\bpersonal guarantee"
+      ]
+    },
+    {
+      "id": "FIN_PREPAYMENT_PENALTY",
+      "name": "Prepayment or foreclosure charge",
+      "applies_to_clause_types": [
+        "payment",
+        "repayment"
+      ],
+      "patterns": [
+        "(?i)(?:prepayment|foreclosure|early repayment).{0,80}(?:penalty|fee|charge)"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "Borrower",
+      "description_template": "Early repayment may trigger a fee or penalty.",
+      "impact_template": "The borrower may incur extra costs to refinance or repay early.",
+      "recommendation_template": "Disclose the calculation and cap, and specify when charges do not apply.",
+      "confidence": 0.77
+    },
+    {
+      "id": "FIN_NO_REPAYMENT_SCHEDULE",
+      "name": "No repayment schedule detected",
+      "applies_to_clause_types": [
+        "payment",
+        "repayment"
+      ],
+      "patterns": [],
+      "missing_when_all_text_lacks": [
+        "repayment schedule",
+        "installment",
+        "instalment",
+        "amortization",
+        "repay on",
+        "due on maturity",
+        "due at maturity",
+        "किश्त",
+        "किस्त",
+        "हफ्ता",
+        "હપ્તા"
+      ],
+      "severity": "HIGH",
+      "weight": 5,
+      "party_perspective": "Borrower",
+      "description_template": "No repayment schedule or installment terms were detected.",
+      "impact_template": "The borrower may not know when or how much must be repaid.",
+      "recommendation_template": "Add dates, installment amounts, allocation, and payment instructions.",
+      "confidence": 0.6
+    },
+    {
+      "id": "FIN_CROSS_DEFAULT",
+      "name": "Broad cross-default or acceleration trigger",
+      "applies_to_clause_types": [
+        "default",
+        "termination",
+        "payment"
+      ],
+      "patterns": [
+        "(?i)any default under any other agreement.{0,80}(?:immediately due|accelerate|cross-default)",
+        "(?i)accelerate all amounts.{0,80}minor default"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "Borrower",
+      "description_template": "A default outside this loan or a minor breach may accelerate the full balance.",
+      "impact_template": "A limited or unrelated default could make the entire loan immediately payable.",
+      "recommendation_template": "Limit cross-defaults to material financial defaults and require notice and cure.",
+      "confidence": 0.78
+    }
+  ]
+}

@@ -1,1024 +1,558 @@
-# ⚖️ LegalMind AI
+# LegalMind AI
 
-> **Agentic Legal Document Intelligence & Risk Analysis Platform**
+**Agentic Legal Document Intelligence & Risk Analysis Platform**
 
-*"Turning Complex Legal Documents into Clear, Actionable Insights"*
-
----
-
-## Overview
-
-**LegalMind AI** is an AI-powered platform that enables users to upload legal documents and receive structured, evidence-grounded insights — including summaries, extracted clauses, risk analysis, and answers to natural-language questions about their documents.
-
-The system is built around **user-uploaded legal documents** rather than a fixed dataset. It combines document processing (OCR/NLP), clause and entity extraction, a risk analysis engine, vector-based retrieval (RAG), and an agentic reasoning workflow powered by **LangGraph** and the **Gemini LLM** to produce answers that are grounded in the actual content of the uploaded document, with citations.
-
-LegalMind AI is designed as an **AI-assisted document analysis tool**, not a legal advisory service. See the [Disclaimer](#disclaimer) section for details.
+> LegalMind AI provides AI-assisted document analysis for informational and productivity workflows only. It does **not** provide legal advice and does not substitute for a qualified legal professional.
 
 ---
 
-## Key Features
+## Table of Contents
 
-- 📄 Upload legal documents in PDF, DOCX, or TXT format
-- 🌐 Multilingual document support (English, Hindi, Gujarati)
-- 🔍 OCR and text extraction for both digital and scanned documents
-- 🏷️ Named Entity Recognition (parties, dates, amounts, obligations)
-- 📑 Legal clause extraction and classification
-- ⚠️ Risk analysis engine with evidence-based, weighted risk scoring
-- 📝 Automatic document summarization (key points, obligations, dates)
-- 💬 Chat-based Q&A over uploaded documents (RAG-based)
-- 🔗 Source, page, and section citations for every AI-generated answer
-- 🧠 Agentic query routing via LangGraph (RAG / Risk / Summary paths)
-- ✅ Evidence checking and citation validation before displaying answers
-- 📊 Dashboard with risk visualization, clause highlights, and chat history
-- 📥 Downloadable PDF reports
-- 🔐 Role-based access control (Normal User / Admin)
-
----
-
-## Problem Statement
-
-Legal documents — contracts, agreements, notices, and policies — are often long, dense, and difficult for non-experts to interpret. Important obligations, deadlines, and risky clauses can be easily overlooked, and consulting a legal professional for every document is not always practical or immediate.
-
-LegalMind AI addresses this by providing an AI-assisted first layer of understanding: summarizing documents, surfacing key entities and clauses, flagging potentially risky terms, and allowing users to ask direct questions and receive answers grounded in the document's actual content.
+- [A. Project Introduction](#a-project-introduction)
+- [B. Key Features](#b-key-features)
+- [C. Complete Technology Stack](#c-complete-technology-stack)
+- [D. System Architecture](#d-system-architecture)
+- [E. Document Ingestion Workflow](#e-document-ingestion-workflow)
+- [F. InLegalBERT Integration](#f-inlegalbert-integration)
+- [G. Multilingual Support](#g-multilingual-support)
+- [H. Legal Risk Analysis Engine](#h-legal-risk-analysis-engine)
+- [I. LangGraph Agentic Workflow](#i-langgraph-agentic-workflow)
+- [J. Evidence and Citation Validation](#j-evidence-and-citation-validation)
+- [K. Application Security](#k-application-security)
+- [L. Frontend](#l-frontend)
+- [M. Project Structure](#m-project-structure)
+- [N. Installation and Setup](#n-installation-and-setup)
+- [O. Testing](#o-testing)
+- [P. Development Status and Roadmap](#p-development-status-and-roadmap)
+- [Q. Future Enhancements](#q-future-enhancements)
+- [R. Disclaimer and License](#r-disclaimer-and-license)
 
 ---
 
-## Objectives
+## A. Project Introduction
 
-- Provide fast, structured understanding of uploaded legal documents
-- Extract key entities, dates, obligations, and clauses automatically
-- Identify and highlight potentially risky clauses using a structured risk analysis engine
-- Enable natural-language, chat-based question answering over uploaded documents
-- Ground all AI-generated answers in retrieved document evidence with citations
-- Support multiple Indian languages (English, Hindi, Gujarati) with room for extension
-- Maintain clear separation between AI-assisted analysis and professional legal advice
+### Project Description
+**LegalMind AI** is a full-stack legal document intelligence platform built around user-uploaded documents rather than a static document corpus. Users upload contracts, agreements, policies, or public-law documents in **PDF, DOCX, or TXT** format. The system extracts original text (with local OCR fallback for scanned PDFs), preserves exact character offsets and coordinates, identifies entities and contractual clauses, evaluates category-specific risks and missing provisions, indexes document-scoped passages in **Qdrant**, and answers user questions through a **LangGraph** multi-agent pipeline backed by **Google Gemini** and deterministic/semantic citation verification.
 
----
+### Problem Statement
+Legal agreements and regulatory texts are dense, long, and cross-referenced across schedules, definitions, and exception clauses. Critical deadlines, financial liabilities, termination conditions, and one-sided covenants are easily missed during manual review, while unconstrained LLM Q&A risks fabricating provisions or omitting exceptions.
 
-## User Roles
+### Objectives
+- Automate structured parsing, classification, and obligation/date extraction from uploaded legal documents.
+- Ground risk analysis, clause inspection, summaries, and Q&A strictly in verified original document excerpts.
+- Support Indian legal domain context using `law-ai/InLegalBERT` on English text alongside native-script extraction for English, Hindi, and Gujarati.
+- Enforce multi-tenant isolation across React, Express, MongoDB, FastAPI, and Qdrant.
+- Fail closed (withhold unverified claims and emit safe fallback notices) when evidence is insufficient or contradictory.
 
-LegalMind AI defines **two user roles**, enforced through role-based access control.
+### Target Users
+- **`normal_user`**: Individuals, founders, contract managers, and reviewers uploading documents, tracking contractual obligations, inspecting risk indicators, chatting with documents, and downloading PDF reports.
+- **`admin`**: Platform administrators managing accounts, auditing cross-user access logs, inspecting platform analytics, and monitoring ingestion pipeline telemetry.
 
-### 👤 Normal User
-- Register / Login
-- Upload legal documents
-- View their own uploaded documents
-- Ask questions about their uploaded documents (chat interface)
-- View document summaries
-- View risk analysis and findings
-- View citations for AI-generated answers
-- View chat history
-- Download analysis reports
-- Manage (view/organize) their own documents
-
-### 🛡️ Admin
-- Manage users
-- View uploaded documents (system-wide)
-- Monitor system activity
-- Manage document type definitions
-- View analysis results across the system
-- View risk findings across the system
-- View logs / system information
+### Important Legal Disclaimer
+All summaries, clause labels, risk scores, missing-provision indicators, obligations, and conversational answers generated by LegalMind AI are **AI-assisted analytical outputs requiring human review**, not definitive legal determinations or legal advice.
 
 ---
 
-## Supported Document Types
+## B. Key Features
 
-The system supports (and demonstrates analysis for) the following legal document categories. These are **supported/example categories** — LegalMind AI does not claim to understand every possible legal document type.
-
-| Category | Examples |
-|---|---|
-| **Employment** | Employment Contract, Offer Letter, Appointment Letter |
-| **Property** | Rental Agreement, Lease Agreement, Sale Agreement |
-| **Business** | Partnership Agreement, Service Agreement, Vendor Agreement |
-| **Confidentiality** | NDA / Non-Disclosure Agreement |
-| **Financial** | Loan Agreement, Payment Agreement |
-| **Legal** | Power of Attorney, Affidavit, Legal Notice |
-| **Digital** | Privacy Policy, Terms & Conditions |
-| **Corporate** | Shareholder Agreement, Consultancy Agreement |
-
-**Supported file formats:** PDF, DOCX, TXT
-The upload pipeline performs file validation, ownership checks, and document type selection/auto-detection. Invalid files are rejected and the user is prompted to re-upload.
-
----
-
-## Supported Languages
-
-LegalMind AI supports multilingual legal documents. Initial supported languages are:
-
-- 🇬🇧 English
-- 🇮🇳 Hindi
-- 🇮🇳 Gujarati
-
-The architecture is designed to be **extensible to additional languages** in the future, but unlimited/unsupported languages are **not** claimed.
-
-**Language handling workflow:**
-
-```
-Document Uploaded
-        ↓
-Language Detection
-        ↓
-If English → Continue processing directly
-If Hindi / Gujarati → Translate/process into internal processing language (if required)
-        ↓
-Continue legal analysis pipeline
-        ↓
-Generate response
-        ↓
-Return answer in the user's selected/original language where supported
-```
-
-Language detection occurs **before** the main NLP pipeline, ensuring all downstream processing (NER, clause extraction, risk analysis) operates on correctly prepared text.
+| Feature | Implementation Status | Details |
+| --- | --- | --- |
+| Document Upload & Versioning | Implemented | PDF, DOCX, and TXT upload via Multer (`50 MB` Express limit / UUID-isolated user directories), plus multi-version comparison (`/compare`). |
+| Digital Extraction & OCR | Implemented | Digital PDF text (`PyMuPDF`), `.docx` (`python-docx`), `.txt`, and local **Tesseract OCR CLI** (`eng+hin+guj`) with normalized page word/line bounding boxes. |
+| Multilingual Processing | Implemented | Document, page, and passage language detection (`en`, `hi`, `gu`), native-script rules, and opt-in validated Gemini translation (`TRANSLATION_ENABLED=false` default). |
+| Document Classification & Profiles | Implemented | Category registry (`business`, `employment`, `confidentiality`, `property`, `corporate`, `financial`, `digital`, `legal`, `general_other`) plus judicial/legislative/litigation profile detection. |
+| Legal Entity Extraction | Implemented | Rule + spaCy extraction for parties/roles, dates, currencies/amounts, durations, jurisdictions, governing law, plus optional `InLegalBERT` NER head integration. |
+| Clause Extraction & Taxonomy | Implemented | Multi-label clause taxonomy + structural section parsing + shared `InLegalBERT` semantic anchor scoring (with optional supervised head corroboration). |
+| Risk & Contradiction Analysis | Implemented | Staged LangGraph risk workflow combining category JSON rules, cross-clause contradiction checks, missing-provision checks, weighted provisional scoring, and optional Gemini semantic review. |
+| Document Summary & Obligations Hub | Implemented | Plain-language summary, key points, explicit vs. relative/conditional obligations timeline, reminder scheduling, and `.ics` calendar export. |
+| Agentic RAG Chat | Implemented | Document-scoped `LangGraph` workflow routing queries to specialized agents (`rag_agent`, `risk_agent`, `summary_agent`, `clause_agent`) with persistent thread history. |
+| Evidence & Citation Verification | Implemented | Atomic claim extraction, exact source substring checks, deterministic number/date/party/modality auditing, semantic entailment review, and fail-closed fallback. |
+| Interactive Document Viewer | Implemented | Synchronized PDF page image / extracted text pane with OCR overlay/evidence highlighting, side-by-side clause/risk workspace, and version diff view. |
+| Processing Telemetry Tracker | Implemented | Live SSE/polling stage tracker displaying `pending`, `processing`, `completed`, `partial`, `skipped`, and `failed` states with explicit skip/failure reasons. |
+| PDF Analysis Reports | Implemented | Downloadable PDFKit reports localized for English, Hindi, and Gujarati headings using verified findings, source revisions, and released claims. |
+| `InLegalBERT` Supervised Task Heads | Infrastructure Ready / Blocked | PyTorch/Transformers base encoder & tokenizer run offline on CPU/CUDA; supervised NER and clause classification heads await reviewed legal datasets. |
 
 ---
 
-## How It Works
-
-LegalMind AI uses a **two-service backend architecture**:
-
-- **Node.js + Express.js** act as the **main application backend**, handling authentication, application APIs, document management, and communication with the frontend.
-- **Python + FastAPI** provide a dedicated **AI/document-processing service**, responsible for OCR, NLP, risk analysis, embeddings, RAG, LangGraph orchestration, and Gemini-based reasoning.
-
-The **React.js** frontend never communicates with the AI service directly — all requests flow through the Node.js/Express application backend, which in turn calls the FastAPI AI service whenever document processing or AI reasoning is required.
-
-At a high level:
-
-1. A user authenticates (via Node.js/Express) and uploads a legal document (PDF/DOCX/TXT) through the React.js frontend.
-2. Node.js/Express validates the request and forwards the document to the FastAPI AI service for processing.
-3. FastAPI detects the language, extracts text (via OCR if scanned), cleans/chunks it, and runs NER and clause extraction/classification.
-4. FastAPI's Risk Analysis Engine evaluates extracted clauses and produces a weighted risk assessment.
-5. FastAPI generates a document summary, embeds text chunks, and stores them in a FAISS vector index. Results are returned to Node.js/Express, which persists them in MongoDB/MySQL.
-6. When the user asks a question, Node.js/Express forwards the query to FastAPI, where LangGraph routes it to the appropriate path (RAG retrieval, risk analysis, or summary).
-7. Retrieved evidence is checked before Gemini generates a grounded answer with citations, which is validated and returned to Node.js/Express.
-8. Node.js/Express delivers the final answer to the React.js frontend, where it is displayed on the dashboard alongside risk insights and downloadable reports.
-
----
-
-## Complete System Workflow
-
-```
-START
-  ↓
-1. USER ACCESS
-  ↓
-React.js Frontend
-  ↓
-Node.js + Express.js (Main Application Backend)
-  ↓
-Login / Register → Authentication → Role-Based Access
-  ↓
-Valid User?
-  ├── NO  → Show Authentication Error → Retry
-  └── YES
-        ↓
-2. UPLOAD LEGAL DOCUMENT (PDF / DOCX / TXT)
-        ↓
-React.js → Node.js + Express.js
-        ↓
-File Validation → Ownership Check → Document Type Selection / Auto-Detection
-        ↓
-Valid File Format?
-  ├── NO  → Reject File → Ask User to Re-upload
-  └── YES
-        ↓
-Node.js + Express.js
-        ↓
-Python + FastAPI (AI / Document Processing Service)
-        ↓
-──────────────────────────────────────────────
-DOCUMENT PROCESSING PIPELINE (FastAPI AI Service)
-──────────────────────────────────────────────
-        ↓
-3. LANGUAGE DETECTION
-   → Detect document language (English / Hindi / Gujarati)
-   → Translate/process internally if required
-        ↓
-4. OCR / TEXT EXTRACTION
-   → Text PDF: PyMuPDF
-   → Scanned PDF: EasyOCR
-   → DOCX / TXT: Text Parsing
-        ↓
-5. TEXT CLEANING & PREPROCESSING
-   → Remove noise, normalize text, handle formatting, chunking
-        ↓
-6. NAMED ENTITY RECOGNITION (NER)
-   → Extract parties, dates, amounts, obligations, other legal entities
-   → Technologies: spaCy, Legal-BERT
-        ↓
-7. CLAUSE EXTRACTION & CLASSIFICATION
-   → Identify clauses → Classify type (Liability, Termination, Payment, etc.)
-        ↓
-8. RISK ANALYSIS ENGINE
-   → Legal risk categories → Evidence-based scoring
-   → Weighted risk calculation → Highlight risky clauses
-        ↓
-9. DOCUMENT SUMMARY
-   → Key points, obligations, important dates, plain-language summary
-        ↓
-10. GENERATE EMBEDDINGS
-    → Sentence Transformers convert chunks into vectors
-        ↓
-11. STORE IN FAISS VECTOR DATABASE
-    → Document-specific index, chunk metadata (page, section, text), fast similarity search
-        ↓
-Results returned to Node.js + Express.js
-        ↓
-MongoDB / MySQL (Application Database)
-   → Stores documents, metadata, analysis results, risk findings
-        ↓
-──────────────────────────────────────────────
-LANGGRAPH AGENTIC WORKFLOW (RAG + LEGAL REASONING)
-──────────────────────────────────────────────
-        ↓
-User asks a question (via chat interface)
-        ↓
-React.js
-        ↓
-Node.js + Express.js
-        ↓
-Python + FastAPI
-        ↓
-12. QUERY ANALYZER
-    → Understand intent → Classify query type (Risk / Clause / Summary / Date / General)
-        ↓
-13. QUERY ROUTER (LangGraph)
-    → Routes to: A. RAG Retrieval Path | B. Risk Analysis Path | C. Summary Generation Path
-        ↓
-14. EVIDENCE CHECKER
-    → Verify relevant context → Check source/section → Determine if evidence is sufficient
-        ↓
-Evidence Found?
-  ├── NO  → Generate Safe Response (no verifiable evidence, inform user, ask to rephrase)
-  └── YES
-       ↓
-15. LEGAL REASONING (Gemini LLM)
-    → Use retrieved evidence → Incorporate risk findings
-    → Generate grounded answer with citations → Return in user's language where supported
-       ↓
-16. CITATION VALIDATOR
-    → Validate source references → Ensure pages/sections exist → Check factual consistency
-       ↓
-Citation Valid?
-  ├── NO  → Regenerate Answer or Safe Response
-  └── YES
-       ↓
-Final Answer
-       ↓
-Python + FastAPI
-       ↓
-Node.js + Express.js
-       ↓
-React.js
-       ↓
-17. DISPLAY AI ANSWER
-    → Show answer with citations → Highlight key clauses → Show risk insights
-    → Support user's language → Allow report download
-       ↓
-18. DASHBOARD & REPORTS
-    → Risk score visualization → Clause highlights → Important dates
-    → Document summary → Chat history → Export PDF report
-       ↓
-END
-```
-
----
-
-## System Architecture
-
-The core architectural principle of LegalMind AI is the separation between the **main application backend** and the **AI/document-processing service**:
-
-```
-React.js Frontend
-        ↓
-Node.js + Express.js (Main Application Backend)
-        ↓
-Python + FastAPI (AI / Document Processing Service)
-        ↓
-OCR / NLP / Risk Analysis / Embeddings
-        ↓
-FAISS
-        ↓
-LangGraph
-        ↓
-Gemini LLM
-        ↓
-Evidence + Citation Validation
-        ↓
-Node.js + Express.js
-        ↓
-React.js
-        ↓
-Final Answer / Dashboard / Reports
-```
-
-```mermaid
-flowchart TD
-    A[User] --> B[React.js Frontend]
-    B --> C[Node.js + Express.js<br/>Main Application Backend]
-    C --> D[Authentication / Document APIs / Application Logic]
-    D --> E[Python + FastAPI<br/>AI Service]
-    E --> F[Language Detection]
-    F --> G[OCR / Text Extraction]
-    G --> H[Text Preprocessing]
-    H --> I[Named Entity Recognition]
-    I --> J[Clause Extraction & Classification]
-    J --> K[Risk Analysis Engine]
-    K --> L[Document Summary]
-    L --> M[Generate Embeddings]
-    M --> N[(FAISS Vector DB)]
-    K --> C
-    C --> O[(MongoDB / MySQL)]
-    N --> E
-
-    P[User Question] --> B
-    B --> C
-    C --> E
-    E --> Q[Query Analyzer]
-    Q --> R[LangGraph Query Router]
-    R --> S[RAG Retrieval Path]
-    R --> T[Risk Analysis Path]
-    R --> U[Summary Generation Path]
-    S --> V[Evidence Checker]
-    T --> V
-    U --> V
-    V --> W{Evidence Found?}
-    W -->|No| X[Safe Response]
-    W -->|Yes| Y[Gemini LLM Reasoning]
-    Y --> Z[Citation Validator]
-    Z --> AA{Citation Valid?}
-    AA -->|No| Y
-    AA -->|Yes| AB[Final Answer]
-    AB --> C
-    C --> B
-    X --> P
-```
-
-**Key points:**
-- **FAISS** is connected to the **FastAPI AI service** for vector storage and retrieval.
-- **MongoDB / MySQL** is connected to the **Node.js/Express application backend** for application-level data.
-- The **React.js frontend never calls FastAPI directly** — all traffic is routed through Node.js/Express.
-
----
-
-## Document Processing Pipeline
-
-```mermaid
-flowchart LR
-    A[Upload via Node.js/Express] --> B[Language Detection]
-    B --> C[OCR / Text Extraction]
-    C --> D[Text Cleaning & Preprocessing]
-    D --> E[Named Entity Recognition]
-    E --> F[Clause Extraction & Classification]
-    F --> G[Risk Analysis Engine]
-    G --> H[Document Summary]
-    H --> I[Generate Embeddings]
-    I --> J[(FAISS Vector DB)]
-    J --> K[Results Returned to Node.js/Express]
-    K --> L[(MongoDB / MySQL)]
-```
-
-This entire pipeline runs within the **Python + FastAPI AI service**. Node.js/Express triggers this pipeline after a successful upload and persists the returned results.
-
----
-
-## Vectorization & Storage
-
-After document analysis, extracted text chunks are converted into vector embeddings and indexed for retrieval:
-
-- **Embeddings:** Generated using **Sentence Transformers**, converting document chunks into dense vector representations, within the FastAPI AI service.
-- **FAISS Vector Database:** Stores document-specific indexes along with chunk metadata (page, section, text) for fast similarity search during retrieval. FAISS is managed entirely by the **FastAPI AI service**.
-- **Application Database (MongoDB / MySQL):** Stores application-level data — users, document metadata, analysis results, risk findings, chat history, and reports. This is managed by the **Node.js/Express backend**.
-
-**FAISS** is used specifically for vector/similarity retrieval (semantic search over document content), while **MongoDB/MySQL** handles structured application data and relational metadata. MongoDB/MySQL does **not** store embeddings or vector indexes — that responsibility belongs entirely to FAISS.
-
----
-
-## LangGraph Agentic Workflow
-
-LegalMind AI uses **LangGraph**, orchestrated within the FastAPI AI service, to handle user queries rather than sending every question directly to an LLM.
-
-```mermaid
-flowchart TD
-    A[User Question] --> B[React.js]
-    B --> C[Node.js + Express.js]
-    C --> D[Python + FastAPI]
-    D --> E[Query Analyzer]
-    E --> F[LangGraph Query Router]
-    F --> G[RAG Retrieval Path]
-    F --> H[Risk Analysis Path]
-    F --> I[Summary Generation Path]
-    G --> J[Evidence Checker]
-    H --> J
-    I --> J
-    J --> K{Evidence Found?}
-    K -->|No| L[Safe Response:<br/>No verifiable evidence,<br/>ask user to rephrase]
-    K -->|Yes| M[Gemini LLM Reasoning]
-    M --> N[Citation Validator]
-    N --> O{Citation Valid?}
-    O -->|No| M
-    O -->|Yes| P[Final Grounded Answer]
-    P --> C
-    C --> B
-    L --> A
-```
-
-**Flow summary:**
-1. Node.js/Express receives the user's question from the React.js frontend and forwards it to FastAPI.
-2. The **Query Analyzer** interprets user intent and classifies the query type (Risk, Clause, Summary, Date, General).
-3. The **Query Router** (LangGraph) directs the query to the appropriate path: RAG Retrieval, Risk Analysis, or Summary Generation.
-4. The **Evidence Checker** confirms whether sufficient, relevant document evidence exists before any answer is generated.
-5. If evidence is insufficient, a **safe response** is returned instead of a fabricated answer.
-6. If evidence is sufficient, **Gemini LLM** generates a grounded answer using retrieved context and risk findings, with citations.
-7. The **Citation Validator** checks that referenced pages/sections actually exist and are consistent before the answer is returned to Node.js/Express and displayed in React.js.
-
----
-
-## RAG Architecture
-
-LegalMind AI uses **Retrieval-Augmented Generation (RAG)**, implemented within the FastAPI AI service, to ground its answers in the actual content of the uploaded document rather than relying purely on the LLM's internal knowledge.
-
-```
-Document → Text Extraction → Cleaning → Chunking → Embeddings → FAISS
-                                                                    ↓
-User Query → Node.js/Express → FastAPI → Query Analysis → LangGraph Routing → Retrieval
-                                                                    ↓
-                                                          Evidence Checking
-                                                                    ↓
-                                                              Gemini LLM
-                                                                    ↓
-                                                           Grounded Answer
-                                                                    ↓
-                                                        Citation Validation
-```
-
-**Why RAG is used:**
-- To retrieve the most relevant portions of the specific uploaded document
-- To ground generated answers in actual document content rather than general knowledge
-- To reduce the likelihood of unsupported or fabricated answers
-- To provide source, page, and section references alongside answers
-
-> **Note:** RAG significantly reduces — but does not completely eliminate — the possibility of hallucinated or incorrect responses. Citation validation is an additional safeguard, not a guarantee of legal correctness.
-
----
-
-## Risk Analysis
-
-The **Risk Analysis Engine** is a core component of LegalMind AI's document intelligence pipeline, running within the FastAPI AI service.
-
-It performs the following:
-- Identifies legal risk categories relevant to the document
-- Analyzes extracted and classified clauses
-- Uses evidence directly from the document content
-- Calculates a **weighted risk score** based on identified factors
-- Highlights potentially risky clauses (e.g., unfavorable termination terms, liability exposure)
-- Surfaces risk findings to the user via the dashboard and reports (delivered through Node.js/Express and rendered in React.js)
-
-Risk scores and findings produced by LegalMind AI are **analytical indicators**, not definitive legal judgments. The system does not claim to provide "100% accurate legal advice" and does not replace a qualified legal professional.
-
-> **Disclaimer:** LegalMind AI is an AI-assisted legal document analysis system and is not a substitute for professional legal advice. Users should consult a qualified legal professional for decisions requiring legal advice.
-
----
-
-## Evidence & Citation Validation
-
-LegalMind AI follows a strict **evidence-grounded reasoning flow** to avoid generating unsupported answers:
-
-```
-User Question
-   → Query Analysis
-   → Retrieval / Appropriate Agent
-   → Evidence Checker
-   → Evidence Found?
-   → Gemini Reasoning
-   → Citation Validation
-   → Final Answer
-```
-
-**If sufficient evidence is not found:**
-- The system does **not** fabricate an answer
-- It clearly informs the user that sufficient evidence was not found in the document
-- It asks the user to rephrase or ask a more specific question, where appropriate
-
-**If citations are found to be invalid:**
-- The answer is regenerated, or a safe response is returned instead
-
-This evidence-checking and citation-validation loop is central to how LegalMind AI aims to keep answers grounded and traceable to actual document content, and it runs entirely within the FastAPI AI service before results are passed back to Node.js/Express.
-
----
-
-## Technology Stack
+## C. Complete Technology Stack
 
 ### Frontend
-- React.js
+- **React (`^19.2.8`)** and **React DOM (`^19.2.8`)** — Component UI
+- **Vite (`^8.3.0`)** (`@vitejs/plugin-react ^6.1.1`) — Build tool and `/api` dev proxy (`port 3000`)
+- **React Router (`react-router-dom ^7.18.4`)** — Client-side routing and admin/auth route guards
+- **Axios (`^1.20.0`)** — REST client communicating exclusively with the Express backend
+- **Lucide React (`^1.55.0`)** and custom CSS design system (`design-system.css`, `dashboard.css`, `chat-admin.css`, `landing.css`)
 
-### Main Application Backend
-- Node.js
-- Express.js
+### Backend (Application Gateway)
+- **Node.js** and **Express (`^4.18.2`)** — REST API, SSE progress stream, RBAC, and orchestration (`port 5001`)
+- **MongoDB (`mongo:7.0` via Docker)** & **Mongoose (`^8.0.0`)** — Persistence for users, documents, metadata, analyses, risk findings, reminders, reports, audit logs, and chat histories
+- **JWT (`jsonwebtoken ^9.0.3`)** & **bcryptjs (`^3.0.3`)** — Stateless auth with `tokenVersion` revocation
+- **Role-Based Access Control (RBAC)** — `normal_user` and `admin` roles + document ownership middleware
+- **Multer (`^2.4.0`)**, **Helmet (`^7.1.0`)**, **CORS (`^2.8.5`)**, **PDFKit (`^0.20.2`)**
 
-### AI / Document Processing Service
-- Python
-- FastAPI
-
-### OCR / Document Processing
-- PyMuPDF
-- EasyOCR
-- DOCX / TXT parsing
-
-### NLP / AI
-- spaCy
-- Legal-BERT
-- Sentence Transformers
-- Gemini LLM
+### AI Service
+- **Python 3.12** and **FastAPI (`0.135.1`)** + **Uvicorn (`0.41.0`)** (`port 8000`)
+- **PyMuPDF (`pymupdf==1.28.2`)**, **python-docx (`1.2.0`)**, **Pillow (`13.0.0`)**, **OpenCV (`opencv-python-headless==5.1.0.95`)**
+- **Tesseract OCR CLI** (`eng`, `hin`, `guj` packs via `ocr_service.py`) *(Note: EasyOCR is not installed or used in `ai-service/requirements.txt`; OCR executes strictly through the local Tesseract binary.)*
+- **langdetect (`1.0.9`)** and **spaCy (`3.8.4` + `en_core_web_sm`)**
+- **Hugging Face `transformers` (`4.57.6`)**, **`huggingface_hub` (`0.36.2`)**, and **PyTorch (`2.14.0`)** powering **`law-ai/InLegalBERT`**
+- **LangGraph (`1.2.14`)** — Stateful multi-agent Q&A graph and staged risk workflow (`langchain-core==1.8.4` and `langchain-google-genai==4.4.0` are also pinned in `requirements.txt`, while active LLM and embedding calls use the Google Gen AI SDK)
+- **Google Gen AI SDK (`google-genai==2.29.0`)** — **Google Gemini** (`gemini-3.5-flash-lite` configurable default for reasoning/verification; `gemini-embedding-001` 768-dimensional embeddings)
 
 ### Vector Database
-- FAISS
-
-### Application Database
-- MongoDB / MySQL
-  *(Final database choice not yet locked — being finalized separately.)*
-
-### Agentic AI
-- LangGraph
-
-### Architecture
-- Retrieval-Augmented Generation (RAG)
-- Agentic workflow orchestration
-- Evidence checking
-- Citation validation
-
-> **Backend Note:** LegalMind AI does **not** use a single monolithic backend. Node.js + Express.js is the main application backend (auth, APIs, document management), while Python + FastAPI is a separate AI/document-processing service. FastAPI is not the main backend — it is a dedicated service called by Node.js/Express whenever AI processing is required.
-
-### Backend Responsibilities
-
-| Layer | Responsibilities |
-|---|---|
-| **Node.js + Express.js**<br/>(Main Application Backend) | User registration, login, authentication, role-based access control, user management, document upload API, document metadata management, document ownership checks, communication with the FastAPI AI service, chat API, retrieving analysis/risk/summary results, chat history, report management, admin functionality, application-level API handling |
-| **Python + FastAPI**<br/>(AI / Document Processing Service) | Language detection, OCR, text extraction, text cleaning/preprocessing, chunking, NER, clause extraction & classification, risk analysis, document summarization, embedding generation, FAISS indexing, RAG retrieval, LangGraph agentic workflow, evidence checking, Gemini interaction, citation validation |
-
-Node.js/Express does **not** perform NLP/OCR processing itself — it delegates all AI and document-processing work to the FastAPI service and manages the application-level data and APIs around it.
+- **Qdrant (`qdrant/qdrant:v1.18.2` via Docker / `qdrant-client==1.17.0`)** — Active production vector store supporting Docker, embedded local, or Cloud deployments with cosine similarity and payload metadata filtering. *(Historical note: FAISS was replaced by Qdrant; `backend/node-server/scripts/reindex-documents.js` remains only as an inventory/re-indexing utility for legacy documents.)*
 
 ---
 
-## Suggested Project Structure
+## D. System Architecture
 
-> ⚠️ **Note:** This is a *suggested* structure for organizing the codebase. It does not represent a confirmed repository layout unless verified against actual project files.
+LegalMind AI strictly separates application orchestration/persistence (Node.js/Express + MongoDB) from document intelligence and vector retrieval (Python/FastAPI + Qdrant + Gemini + InLegalBERT). The React frontend communicates **exclusively** with the Express backend and never calls FastAPI or Hugging Face directly.
 
 ```
-LegalMind-AI/
-│
-├── frontend/
-│   └── React.js application
-│
+React + Vite Frontend (Port 3000)
+          │
+          ▼  JWT Bearer Auth + CORS (/api/*)
+Node.js / Express Backend (Port 5001) ──────────► MongoDB (Port 27018)
+          │                                       • Users, Documents, Metadata
+          │  HTTP + X-Internal-API-Key            • AnalysisResult, RiskFinding
+          ▼                                       • ChatHistory, Reports, AuditLogs
+Python / FastAPI AI Service (Port 8000)
+          ├── Extraction & Local Tesseract OCR (PyMuPDF, python-docx, Pillow)
+          ├── Language Detection (en / hi / gu) & Structural Parsing
+          ├── InLegalBERT Singleton (law-ai/InLegalBERT — local cache, English-only)
+          ├── Rule/Head NER, Clause Taxonomy & Risk Engine (LangGraph)
+          ├── Gemini Reasoning & Verification (google-genai SDK)
+          └── Qdrant Vector Indexing & Scoped Retrieval (Port 6333, 768-d Cosine)
+```
+
+```mermaid
+flowchart TD
+    UI["React + Vite UI"] -->|JWT / HTTPS / SSE| API["Node.js + Express Gateway"]
+    API <-->|Mongoose ODM| MDB[("MongoDB")]
+    API -->|X-Internal-API-Key| AI["Python + FastAPI AI Service"]
+
+    subgraph AI_Pipeline["AI Pipeline and Agents"]
+        AI --> EXT["Extraction & Tesseract OCR"]
+        EXT --> LANG["Language Detection & Chunking"]
+        LANG --> CLF["Classification & Profile Analysis"]
+        LANG -->|English passages only| INB["InLegalBERT Singleton"]
+        INB --> NLP["NER & Clause Analysis"]
+        CLF --> NLP
+        NLP --> RISK["LangGraph Risk Engine"]
+        RISK --> SUM["Summary & Obligations"]
+        SUM --> EMB["Gemini Embeddings (768-d)"]
+        EMB <--> QDR[("Qdrant Vector DB")]
+        AI --> QAG["LangGraph Q&A Router"]
+        QAG --> VAL["Claim & Citation Validator"]
+        VAL <--> GEM["Google Gemini LLM"]
+    end
+```
+
+---
+
+## E. Document Ingestion Workflow
+
+When a user uploads a contract or legal document via `POST /api/documents/upload`, Express validates ownership and storage containment (`STORAGE_DIR`), creates a `Document` record (`pending -> processing`), and dispatches the file to FastAPI `POST /documents/process`, streaming granular updates back via `/api/documents/internal/processing-progress`:
+
+1. **Upload Validation:** Extension, MIME type (`PDF`, `DOCX`, `TXT`), size check, and UUID-based user storage path resolution.
+2. **File Type Detection:** Format routing into PyMuPDF (`PDF`), python-docx (`DOCX`), or UTF-8 reader (`TXT`).
+3. **Language Detection:** Multi-granularity detection across document, PDF pages, and passages (`en`, `hi`, `gu`).
+4. **Digital Text Extraction:** Extracts native PDF text with page numbers and coordinates (or DOCX paragraphs/TXT with estimated pagination flags).
+5. **OCR for Scanned Documents:** Pages lacking reliable digital text invoke local **Tesseract OCR** (`eng+hin+guj`), producing normalized word/line coordinates.
+6. **Text Normalization:** Whitespace cleanup, Indic-digit normalization helpers, and non-destructive cleaning stats preserving original evidence verbatim.
+7. **Structural & Hierarchical Parsing:** Regex/structural parser (`document_profiles.py`) builds parent/child section trees and clause coordinates.
+8. **Document Classification:** Hierarchical agreement taxonomy (`classification_service.py` + JSON rules in `category_registry.py`), detecting core agreement families or non-contractual judicial/legislative/litigation profiles.
+9. **Analysis Profile Creation:** Distinguishes contractual documents from judicial decisions, legislation, and litigation pleadings so non-contractual documents skip inappropriate contract risk scoring.
+10. **InLegalBERT Contextual Analysis:** On eligible English passages (`language == "en"` without Indic script), `InLegalBERT` runs lazy-loaded contextual representations, anchor similarities, and any configured/verified supervised heads.
+11. **Named Entity Extraction:** Extracts structured parties/roles, ISO and written calendar dates (`October 15, 2024`), monetary values, durations, jurisdictions, and governing law into `NERResult.entities`.
+12. **Clause Extraction:** Identifies substantive clauses, groups structural sections, computes unified `InLegalBERT` semantic anchor scores, and attaches `corroborated_clause_labels` when corroborated by a verified head.
+13. **Obligations & Rights Extraction:** Parses contractual obligations, explicit dates, relative periods (`Net 30 days`), conditional triggers, and responsible parties bound to exact source chunk IDs.
+14. **Risk & Contradiction Detection:** Executes `risk_graph` across category JSON rules, missing-provision checklists, cross-clause contradiction checks, and Gemini semantic validation.
+15. **Evidence Registry Creation:** Maps sentences/clauses to deterministic `source_chunk_id`, Unicode `char_start`/`char_end`, page coordinates, and `sourceRevision` SHA hashes.
+16. **Chunking & Embeddings:** Batched `gemini-embedding-001` (`768`-d) vector generation over source passages.
+17. **Qdrant Indexing:** Deterministic UUIDv5 point upsert with `user_id`, `document_id`, `index_id`, page, section, and original text payload, followed by point-count verification.
+18. **Status Verification & MongoDB Persistence:** Validates stage outcomes, claims, and vector count; Express persists `Document`, `DocumentMetadata` (complete `extractedText` separate from `plainSummary`), `AnalysisResult`, `RiskFinding`, and `ContractReminder` records.
+
+### Processing Statuses
+| Status | Trigger Condition | Capabilities Available |
+| --- | --- | --- |
+| `pending` / `processing` | Queued or actively executing stages. | Live telemetry in `ProcessingTracker`; analysis/chat disabled until finished. |
+| `completed` | Mandatory extraction, analysis, and Qdrant vector count match expected totals. | Full viewer, risk analysis, obligations, RAG Q&A, and PDF report export. |
+| `partially_processed` | Text extraction succeeded, but an analysis step, semantic stage, or Qdrant indexing failed/degraded. | Original text and partial findings preserved; chat disabled if unindexed; retryable without re-uploading. |
+| `failed` | No readable text could be extracted or AI pipeline aborted before yielding usable results. | Explicit failure reason surfaced; document retryable or deletable. |
+
+Each granular pipeline stage reports one of: `pending`, `running` (*Processing*), `completed`, `partially_completed` (*Partial*), `not_applicable` (*Skipped*), `not_configured` (*Skipped — head not configured*), or `failed`.
+
+---
+
+## F. InLegalBERT Integration
+
+- **Official Model:** [`law-ai/InLegalBERT`](https://huggingface.co/law-ai/InLegalBERT) (pre-trained Indian legal domain BERT encoder; pinned revision `b5ecfed8ed6cf9d25a3cb8225a8c52f161f7401a` in `.env` / `.env.example`).
+- **Suitability:** Trained on Indian court judgments and statutory texts, capturing domain-specific terminology (e.g., *Transfer of Property Act*, *lessor/lessee*, *arbitral award*, Indian statutory citations) better than generic English BERT models.
+- **Tokenizer, Windowing & Offset Preservation:** Uses `AutoTokenizer(..., use_fast=True)` with `return_overflowing_tokens=True` and `return_offsets_mapping=True`, capped at `min(INLEGALBERT_MAX_LENGTH, model.config.max_position_embeddings)` (`<= 512`), sliding with `INLEGALBERT_WINDOW_OVERLAP` (`64`) and bounded by `INLEGALBERT_MAX_WINDOWS` (`96`). Original document character coordinates (`char_start`, `char_end`) are preserved via `Passage.span()`.
+- **Singleton & Hardware Support:** Loaded lazily once under `threading.Lock` (`inlegalbert_service.py`) and reused across both `analyze_legal_nlp()` and `clause_service.semantic_anchor_scores()`, eliminating duplicate model loading. Supports CPU (`torch.inference_mode()`) and CUDA with automatic OOM fallback to CPU under `INLEGALBERT_DEVICE=auto`, reading from local Hugging Face cache (`INLEGALBERT_LOCAL_FILES_ONLY=true`) so user requests never trigger live Hub downloads.
+- **Integration with Rules & Supervised Heads:** Contextual features provide terminology affinity scores (`candidate_outputs_only=True`) and support `corroborated_clause_labels()` only when both rule-backed clauses and a validated head match the exact passage span and label. Supervised checkpoints are rejected at runtime unless `legalmind_artifact_kind == "reviewed_training"` matches an independent held-out `evaluation.json` with verified `model.safetensors` and tokenizer SHA-256 hashes (`synthetic_smoke` checkpoints are explicitly blocked).
+
+> **Important Implementation Status:**
+> The base `law-ai/InLegalBERT` encoder and fast tokenizer have been verified offline on CPU (including warm-cache startup, sliding window offsets, and anchor scoring). The supervised NER and multi-label clause classification **training and evaluation infrastructure** (`ai-service/training/inlegalbert/`) has been implemented and tested using synthetic smoke fixtures. **However, actual reviewed human-annotated Indian legal training datasets are not yet present in this repository.** Accordingly, supervised NER and clause classification heads remain `not_configured`, and no real legal accuracy metrics are claimed. The pretrained masked-language-model (MLM) base encoder is **not** automatically a trained NER or clause classifier.
+
+---
+
+## G. Multilingual Support
+
+LegalMind AI supports **English (`en`)**, **Hindi (`hi`)**, and **Gujarati (`gu`)**:
+
+- **Language Detection:** Executed via `langdetect` and script analysis (`_INDIC` Devanagari/Gujarati ranges vs. Latin characters) at document, PDF page, and passage levels (`language_service.py`).
+- **Extraction & Local OCR Routing:** Digital PDFs, DOCX, and TXT files extract text natively first. Scanned PDF pages automatically route to local **Tesseract OCR** (`eng+hin+guj`), with orientation/deskew retry heuristics for sideways Indic pages (especially Gujarati) and page-normalized bounding boxes.
+- **Original-Language Preservation & Validated Translation:** Entities, clauses, and rules execute natively in `en`, `hi`, and `gu` using Unicode-aware patterns and Indic numeral normalization. Optional Gemini translation (`TRANSLATION_ENABLED=false` by default) is disabled unless explicitly enabled, requires deterministic + Gemini equivalence review, and never overwrites original text.
+- **InLegalBERT English-Only Boundary:** Because `law-ai/InLegalBERT` is English-trained, `english_passages()` passes only English chunks without Indic script (`en` and non-`_INDIC`); Hindi and Gujarati documents cleanly mark `inlegalbert_*` stages as `not_applicable` (`no_eligible_english_text`) rather than feeding non-English text into an English BERT model.
+- **Original-Source Citations:** Chat answers and PDF reports preserve and cite verbatim excerpts in the document's original script and coordinates, never presenting translated text as an original contract quote.
+
+> NLP coverage and statistical parity are not claimed to be identical across English, Hindi, and Gujarati, particularly because `InLegalBERT` contextual scoring runs exclusively on English passages and supervised multilingual legal checkpoints have not been trained.
+
+---
+
+## H. Legal Risk Analysis Engine
+
+Risk analysis runs via a staged LangGraph state machine (`ai-service/app/services/risk_service.py`):
+
+1. **Multi-Label Clause & Provision Matching:** Loads category JSON rule definitions from `ai-service/app/config/categories/` plus shared rules (`common.json`), honoring persisted or explicit `category_id` overrides (`ai-service/app/routers/risk.py`).
+2. **Rule & Semantic Detection:** Deterministic pattern matching runs alongside optional Gemini discovery + independent semantic verification (`semantic_risk_service.py`), constrained by `RISK_MODEL_BUDGET_SECONDS` (`75s`) and `RISK_MAX_SEMANTIC_BATCHES` (`4`).
+3. **Weighted Scoring:** Provisional severity bands begin at `low=15`, `medium=35`, `high=60`, and `critical=80`, adding `3` points per additional distinct supported risk family (capped at `+12`). Unverified items or findings flagged `REQUIRES_REVIEW` (due to cross-clause exceptions, unconfirmed precedence, ambiguous scope, or OCR uncertainty) are kept separate from the base numeric score.
+4. **Affected Parties & Evidence Links:** Identifies affected party roles (`landlord`, `tenant`, `employer`, `employee`, `supplier`, `client`, `borrower`, `lender`, etc.) and binds every finding to `source_evidence` containing verbatim text, `sentence_id`, `clause_id`, Unicode `char_start`/`char_end`, and page/section metadata.
+5. **Missing Provision & Contradiction Detection:** Full-source search classifies expected provisions into `PRESENT`, `POTENTIALLY_MISSING`, `INCOMPLETE`, `NOT_APPLICABLE`, or `UNVERIFIABLE`, while checking parallel clauses and amendment overrides for textual conflicts (`CONFIRMED_TEXTUAL_CONFLICT`, `POTENTIAL_CONFLICT`, `RESOLVED_BY_PRECEDENCE`).
+
+> All risk findings, provisional severity scores, and missing-provision flags are **analytical indicators requiring human review**, not findings of illegality or legal conclusions.
+
+---
+
+## I. LangGraph Agentic Workflow
+
+Document Q&A runs through a multi-agent `StateGraph` (`ai-service/app/services/graph_service.py`), selectively invoking read-only specialized agents based on query intent (`AGENT_ROUTING_MODE=hybrid`):
+
+```mermaid
+flowchart TD
+    Q["User Question + Conversation Thread"] --> CTX["conversation_context: Load Revision-Scoped History"]
+    CTX --> RT{"route: Deterministic / Hybrid Router"}
+    RT -->|Clarification / Off-Topic / Unsupported| SAFE["Safe Fallback Response"]
+    RT -->|Conditional Dispatch max 3 agents| RAG["RAG Agent: Scoped Qdrant"]
+    RT -->|Conditional Dispatch| RSK["Risk Agent: Stored Findings"]
+    RT -->|Conditional Dispatch| SUM["Summary Agent: Analysis & Sources"]
+    RT -->|Conditional Dispatch| CLS["Clause Agent: Multi-label Clauses & InLegalBERT Context"]
+    RAG --> AGG["aggregate: Deduplicate & Check Conflicts"]
+    RSK --> AGG
+    SUM --> AGG
+    CLS --> AGG
+    AGG --> EVC{"evidence_check"}
+    EVC -->|Missing Targeted Scope| TR["targeted_retrieval"]
+    TR --> AGG
+    EVC -->|Insufficient| SAFE
+    EVC -->|Sufficient| GEN["generate: Gemini Structured Draft"]
+    GEN --> EX["extract -> match -> deterministic -> semantic -> coverage -> decision"]
+    EX -->|Retryable Failure <= 2| RET["retrieve_for_retry -> retry"]
+    RET --> GEN
+    EX -->|Supported / Partial| VER["verified: Release Claims + Citations"]
+    EX -->|Rejected / Timeout| SAFE
+```
+
+### Agents & Responsibilities
+1. **Query Analyzer / Router (`route_question`, `route`):** Classifies intent (`DOCUMENT_QUESTION`, `RISK_ANALYSIS`, `DOCUMENT_SUMMARY`, `CLAUSE_ANALYSIS`, `MULTI_INTENT`, `FOLLOW_UP`, `CLARIFICATION_REQUIRED`, `GENERAL_LEGAL_INFORMATION`, `UNSUPPORTED_QUERY`), resolves pronoun/ordinal references against recent verified claims, and dispatches only the relevant subset of agents (not all agents run on every query).
+2. **`rag_agent`:** Queries document- and revision-scoped Qdrant vectors (`gemini-embedding-001`, `RAG_TOP_K=5`) and neighboring passages within the tool budget.
+3. **`risk_agent`:** Filters stored `RiskFinding` records by severity, party role, and topic, attaching exact original supporting excerpts.
+4. **`summary_agent`:** Combines stored summary, structured facts, obligations, and bounded `InLegalBERT` context (`LegalNlpContext`) alongside full/sampled source passages while disclosing partial coverage.
+5. **`clause_agent`:** Matches structured multi-label clauses, missing provisions, exact section references, corroboration labels, and `InLegalBERT` terminology hints.
+6. **Public-Law & Profile Handling (`document_profiles.py`, `public_law_agents.py`):** Non-contractual judicial decisions, statutes, and pleadings expose structural paragraph/section trees and factual limitations instead of synthetic contract risk scores.
+7. **Evidence Checker (`evidence_check` + `targeted_retrieval`):** Ensures sufficient, conflict-aware original context before calling Gemini generation.
+8. **Citation Validator (`decision` / `verified` / `safe`):** Audits every material claim in the draft before releasing any text to Express.
+
+---
+
+## J. Evidence and Citation Validation
+
+To prevent plausible-sounding hallucinations, `graph_service.py` enforces a multi-stage validation gate (`claim_extraction_service.py`, `citation_validator_service.py`, `fact_validation_service.py`, `semantic_validation_service.py`):
+
+- **Atomic Factual Claim Extraction:** Breaks Gemini's draft into discrete verifiable claims paired with candidate passage references and claim kinds (`document_fact`, `interpretation`, `risk`).
+- **Exact Citation Matching:** Verifies that every cited `chunk_id` belongs to the authorized `(user_id, document_id, index_id/revision)` scope and that cited excerpts are exact substrings of stored original text.
+- **Page, Section & Offset Verification:** Preserves physical page numbers for digital/OCR PDFs and explicitly treats DOCX/TXT pagination as section/passage-based rather than fabricated physical pages.
+- **Deterministic Fact Auditing (`fact_validation_service.py`):** Normalizes English number words, currencies (`INR`/`Rs`/`USD`), Indic digits, dates, durations, percentages, party roles, frequency, and modal verbs (`shall`, `may`, `must not`), catching numerical, temporal, or party-role contradictions.
+- **Omitted Conditions, Exceptions & Cross-Clause Checks:** Detects qualifying phrases (`subject to`, `except`, `unless`, `provided that`, `notwithstanding`) and parallel conflicting clauses across retrieved evidence.
+- **Semantic Evidence Review:** Performs independent Gemini entailment evaluation against original passages. Any deterministic failure overrides semantic acceptance.
+- **Fail-Closed Safe Fallback:** Releases **Verified**, **Partially supported** (explicitly noting withheld items), **Insufficient evidence**, or **Unable to verify**. Crucially, **an authentic quotation alone never proves an AI-generated interpretation is legally sound** — both factual alignment and qualifying conditions must hold.
+
+---
+
+## K. Application Security
+
+- **JWT & Revocation (`auth.middleware.js`):** Validates token signatures, active user flags, soft-deletion state, and `tokenVersion` on every authenticated request.
+- **Role-Based Access Control (`role.middleware.js`):** Separates `normal_user` and `admin` privileges across `/api/auth/*`, `/api/documents/*`, `/api/reports/*`, and `/api/admin/*`, logging `ADMIN_DOCUMENT_ACCESS` events to `AuditLog`.
+- **Ownership Middleware (`ownership.middleware.js`):** `requireDocumentOwnership` and multi-document `requireDocumentsOwnership('baseId', 'targetId')` validate ObjectId syntax, ownership, and RBAC across single-document, chat, obligation, version, report generation, and comparison endpoints.
+- **Owner-Scoped Qdrant & Revision Checks:** Every vector query filters by `user_id`, `document_id`, and `index_id` (derived from `sourceRevision` and content integrity checks); Express (`chatContext.js`) and FastAPI (`AgentRequest.validate_scope`) reject mismatched owners, revisions, or document IDs before execution.
+- **Internal Service Auth (`auth.py`, `processingProgress.js`):** Express-to-FastAPI and FastAPI-to-Express internal callbacks require `X-Internal-API-Key` verified with constant-time comparison (`hmac.compare_digest` / `crypto.timingSafeEqual`).
+- **Path Containment & File Isolation (`upload.middleware.js`, `document.controller.js`, `document.service.js`, `settings.py`):** UUID server filenames prevent traversal/collisions; `isPathInsideDirectory(STORAGE_DIR, targetPath)` (`path.relative`) guards streaming, deletion, and account cleanup; FastAPI normalizes `UPLOAD_DIR` relative to the project root.
+- **Server-Side Credential Isolation (`HUGGINGFACE_API_KEY`):** Defined in root `.env` (`HF_TOKEN` fallback supported via `settings.huggingface_token` as Pydantic `SecretStr`), stripped from `process.env` when Express loads dotenv (`config/env.js`), never sent to React, redacted from health responses, and `.env` is excluded via `.gitignore`.
+
+---
+
+## L. Frontend
+
+The React SPA (`frontend/src/`) adopts a clean Swiss minimalist layout built around Express API endpoints only (`frontend/src/services/api.js`):
+
+- **Auth & Entry:** `HomePage.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, and protected shell (`AppLayout.jsx`, `AppSidebar.jsx`, `ProtectedRoute.jsx`).
+- **Dashboard (`DashboardPage.jsx`):** Portfolio KPIs, recent uploads, processing summaries, and quick navigation.
+- **Document Repository & Upload (`DocumentsPage.jsx`, `UploadModal.jsx`):** Multi-category filtering (`documentType`), sorting, live polling while documents process, retry/delete actions, and drag-and-drop upload.
+- **Document Workspace (`DocumentDetailPage.jsx`):**
+  - `DocumentViewerPane.jsx`: Original PDF page rendering (with OCR boxes) / extracted text highlighting and `DocumentCompareWorkspace.jsx` / `DocumentVersionModal.jsx`.
+  - `ProcessingTracker.jsx`: Real-time and completed stage breakdown with explicit labels and skip/not-configured/failure reasons.
+  - `IntelligenceWorkspacePane.jsx`, `DocInfoPanel.jsx`, `SummaryPanel.jsx`, `ClauseInspector.jsx`, `DatesPanel.jsx`, `RiskAnalysisPanel.jsx`, `RiskScorecard.jsx`: Structured overview, searchable/filterable clauses, provisional risk breakdown by severity/party, and source excerpt jumps.
+- **Obligations & Deadlines Hub (`ObligationsPage.jsx`, `ContractObligationsTimeline.jsx`):** Explicit calendar dates, relative durations, conditional/event-triggered obligations, reminders, and `.ics` downloads.
+- **Saved Findings (`SavedFindingsPage.jsx`) & PDF Reports (`ReportsPage.jsx`):** Cross-document saved issues and localized PDF report generation/downloads.
+- **AI Chat (`ChatPage.jsx`):** Multi-thread conversation selector (`default` + custom threads), persistent history per document, reply language override (`en`/`hi`/`gu`), party perspective selector, claim-level verification badges, and expandable source citations.
+- **Settings & Admin (`SettingsPage.jsx`, `AdminPage.jsx`, `AdminAnalyticsDashboard.jsx`):** User profile/password/account management plus admin user controls, audit log inspector, platform settings, and pipeline telemetry.
+
+---
+
+## M. Project Structure
+
+```text
+LegalMindAI/
+├── .env.example                        # Root environment template (no secrets)
+├── .gitignore                          # Excludes .env, storage, venvs, node_modules, model runs
+├── docker-compose.yml                  # MongoDB 7.0, Mongo Express, and Qdrant v1.18.2
+├── docker/
+│   └── mongo-init.js                   # MongoDB initialization script
+├── frontend/                           # React 19 + Vite SPA (port 3000)
+│   ├── index.html
+│   ├── vite.config.js                  # Vite dev proxy (/api -> http://localhost:5001)
+│   ├── eslint.config.js
+│   ├── package.json
+│   ├── public/
+│   └── src/
+│       ├── App.jsx
+│       ├── main.jsx
+│       ├── context/                    # AuthContext, ThemeContext
+│       ├── services/                   # api.js (Express-only Axios client)
+│       ├── components/                 # Viewer, ProcessingTracker, Risk, Obligations, Comparison, Modals
+│       ├── pages/                      # Dashboard, Documents, Detail, Chat, Obligations, Reports, Admin
+│       └── styles/                     # design-system.css, dashboard.css, chat-admin.css, landing.css
 ├── backend/
-│   └── node-server/
-│       ├── src/
-│       │   ├── controllers/
-│       │   ├── routes/
-│       │   ├── middleware/
-│       │   ├── services/
-│       │   ├── models/
-│       │   ├── utils/
-│       │   └── config/
-│       └── package.json
-│
-├── ai-service/
+│   └── node-server/                    # Express API gateway & MongoDB layer (port 5001)
+│       ├── package.json
+│       ├── assets/fonts/               # Unicode fonts for English/Hindi/Gujarati PDF reports
+│       ├── scripts/
+│       │   └── reindex-documents.js    # Legacy FAISS inventory & Qdrant re-indexing script
+│       ├── test/                       # Node unit & contract/integration tests
+│       └── src/
+│           ├── app.js
+│           ├── server.js
+│           ├── config/                 # env.js (strips HF keys), database.js
+│           ├── controllers/            # auth, admin, document, report
+│           ├── middleware/             # auth, role, ownership, upload, requestLogger, errorHandler
+│           ├── models/                 # User, Document, DocumentMetadata, AnalysisResult, RiskFinding, ChatHistory, ContractReminder, Report, AuditLog, PlatformSettings
+│           ├── routes/                 # health, auth, admin, document, report
+│           ├── services/               # aiService, document, report, chatContext, chatValidation, processingProgress, audit
+│           └── utils/                  # contractObligationsHelper, diffHelper, jwt.utils, makeAdmin
+├── ai-service/                         # Python 3.12 + FastAPI AI service (port 8000)
+│   ├── pytest.ini
+│   ├── requirements.txt
 │   ├── app/
-│   │   ├── api/
-│   │   ├── services/
-│   │   ├── nlp/
-│   │   ├── ocr/
-│   │   ├── risk/
-│   │   ├── rag/
-│   │   ├── agents/
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   └── utils/
-│   │
-│   └── requirements.txt
-│
-├── storage/
-├── faiss_indexes/
-├── reports/
-├── docs/
-├── .env.example
-├── README.md
-└── .gitignore
+│   │   ├── main.py                     # FastAPI entry point & lifespan hooks
+│   │   ├── config/
+│   │   │   ├── settings.py             # Pydantic Settings + SecretStr + canonical paths
+│   │   │   ├── legal_terminology.json
+│   │   │   ├── risk_taxonomy.json
+│   │   │   └── categories/             # Category rules (business, employment, property, confidentiality, financial, corporate, digital, legal, common, general_other)
+│   │   ├── middleware/                 # auth.py (X-Internal-API-Key)
+│   │   ├── routers/                    # health, document, extraction, language, preprocessing, analysis, risk, vector, query
+│   │   └── services/                   # inlegalbert, ner, clause, classification, category_registry, document_profiles, risk, graph, specialized_agents, validation, embedding, vector, ocr, translation, summary, obligation
+│   ├── training/
+│   │   └── inlegalbert/                # Provision, dataset validation, training, evaluation CLI modules
+│   └── tests/                          # Python unittest unit & integration suites
+├── reports/                            # Generated PDF output directory
+└── storage/                            # Uploaded document files & optional embedded Qdrant store
+```
+
+*(Note: Architecture audit and engineering verification markdown reports generated alongside recent remediation phases are also present in the repository root.)*
+
+---
+
+## N. Installation and Setup
+
+### Prerequisites
+- **Python 3.12** (tested dependencies in [ai-service/requirements.txt](ai-service/requirements.txt))
+- **Node.js** (18+ / 20+ recommended; Node `node:test` used by backend tests) and `npm`
+- **Docker & Docker Compose** (for bundled MongoDB and Qdrant services)
+- **Tesseract OCR 5+** with `eng`, `hin`, and `guj` traineddata (plus optional `osd`):
+  - **macOS:** `brew install tesseract tesseract-lang`
+  - **Debian / Ubuntu:** `sudo apt-get install tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-guj`
+  - **Windows:** Install Tesseract 5, add to `PATH`, include `eng.traineddata`, `hin.traineddata`, and `guj.traineddata`, and set `TESSDATA_PREFIX` if needed.
+  - Verify installed packs: `tesseract --list-langs`
+
+### 1. Root Environment Configuration
+Create a `.env` file at the repository root by copying [.env.example](.env.example):
+
+```sh
+cp .env.example .env
+```
+
+Configure the required placeholders in `.env` (never commit `.env` or expose real secrets):
+
+```dotenv
+NODE_ENV=development
+PORT=5001
+MONGODB_URI=mongodb://<USER>:<PASSWORD>@localhost:27018/legalmind?authSource=admin
+JWT_SECRET=<LONG_RANDOM_SECRET>
+JWT_EXPIRES_IN=7d
+AI_SERVICE_URL=http://127.0.0.1:8000
+INTERNAL_API_KEY=<SHARED_INTERNAL_API_KEY>
+
+FASTAPI_PORT=8000
+GEMINI_API_KEY=<YOUR_GEMINI_API_KEY>
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+VECTOR_DB_PROVIDER=qdrant
+QDRANT_MODE=docker
+QDRANT_URL=http://127.0.0.1:6333
+QDRANT_COLLECTION=legalmind_documents
+EMBEDDING_MODEL=gemini-embedding-001
+EMBEDDING_DIMENSION=768
+
+# Optional InLegalBERT English encoder (cache weights locally before enabling)
+INLEGALBERT_ENABLED=true
+INLEGALBERT_MODEL_ID=law-ai/InLegalBERT
+INLEGALBERT_REVISION=b5ecfed8ed6cf9d25a3cb8225a8c52f161f7401a
+INLEGALBERT_LOCAL_FILES_ONLY=true
+HUGGINGFACE_API_KEY=<OPTIONAL_SERVER_SIDE_HF_TOKEN>
+```
+
+### 2. Start MongoDB and Qdrant (Docker Compose)
+
+From the repository root, using [docker-compose.yml](docker-compose.yml):
+
+```sh
+docker compose up -d mongodb qdrant
+curl --fail http://127.0.0.1:6333/readyz
+```
+
+*(Mongo Express is also defined in `docker-compose.yml` on port `8081` if needed for database inspection.)*
+
+### 3. Python FastAPI AI Service Setup & Startup
+
+```sh
+cd ai-service
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+# Optional: pre-cache law-ai/InLegalBERT locally before enabling offline inference
+python -m training.inlegalbert provision
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Verify readiness without printing secrets:
+
+```sh
+curl --fail http://127.0.0.1:8000/health/
+curl --fail -H "X-Internal-API-Key: $INTERNAL_API_KEY" http://127.0.0.1:8000/health/ready
+```
+
+### 4. Node.js / Express Backend Startup
+
+```sh
+cd backend/node-server
+npm ci
+npm run dev   # or npm start for production mode
+```
+
+### 5. React + Vite Frontend Startup
+
+Ensure `frontend/.env` points to the Express API (`VITE_API_BASE_URL=http://localhost:5001/api`, or `/api` when relying on the Vite proxy):
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Access the application at `http://localhost:3000`.
+
+### Qdrant & Category Configuration Notes
+
+| Setting | Docker Compose (`QDRANT_MODE=docker`) | Embedded (`QDRANT_MODE=local`) | Qdrant Cloud (`QDRANT_MODE=cloud`) |
+| --- | --- | --- | --- |
+| `QDRANT_URL` | `http://127.0.0.1:6333` | Unused | HTTPS cluster URL |
+| `QDRANT_API_KEY` | Empty | Unused | Scoped cluster API key |
+| `QDRANT_LOCAL_PATH` | Unused | `./storage/qdrant` (resolved from root) | Unused |
+| `QDRANT_COLLECTION` | `legalmind_documents` | `legalmind_documents` | Custom collection name |
+
+- Category behavior (keywords, clause taxonomy anchors, missing provisions, and risk rules) is defined per JSON file in `ai-service/app/config/categories/` (with `common.json` shared across categories and `general_other.json` as fallback).
+- For multilingual PDF report export via PDFKit, configure `LEGALMINDAI_UNICODE_FONT_PATH` (and optional `LEGALMINDAI_UNICODE_BOLD_FONT_PATH`) to fonts covering rupee and Indic scripts, or use the bundled fonts in `backend/node-server/assets/fonts/`.
+
+### Legacy FAISS Re-Indexing Migration (Historical Records Only)
+For legacy documents created prior to the Qdrant migration, inspect and re-index existing uploads via [reindex-documents.js](backend/node-server/scripts/reindex-documents.js):
+
+```sh
+cd backend/node-server
+node scripts/reindex-documents.js --legacy-only
+node scripts/reindex-documents.js --apply --legacy-only
 ```
 
 ---
 
-## Database Architecture
+## O. Testing
 
-**Conceptual entities and relationships:**
+The repository test suites verify mocked/in-memory contracts, FastAPI endpoints, `InLegalBERT` offline behavior, synthetic training safety gates, Express middleware/ownership, and frontend compilation:
 
-```
-User
-  └── owns many Documents
-
-Document
-  ├── has one DocumentMetadata
-  ├── has one AnalysisResult
-  ├── has many RiskFindings
-  ├── has many ChatHistory entries
-  └── has many Reports
-```
-
-| Entity | Description |
-|---|---|
-| **User** | Registered user account (Normal User or Admin) |
-| **Document** | Uploaded legal document and its core metadata |
-| **DocumentMetadata** | File details — type, language, format, upload info |
-| **AnalysisResult** | NER output, extracted clauses, classification results, summary |
-| **RiskFinding** | Risk categories, scores, and flagged clauses for a document |
-| **ChatHistory** | User questions and AI-generated answers for a document |
-| **Report** | Generated/exported report data for a document |
-
-All of the above entities are managed through **MongoDB / MySQL**, accessed via the **Node.js/Express backend**. Document embeddings and vector indexes are **not** part of this database — they live in **FAISS**, managed by the FastAPI AI service.
-
-> Exact schema design (fields, data types, relational constraints) is implementation-dependent and not defined here. The final choice between MongoDB and MySQL has not yet been locked.
+| Suite | Command | Latest Observed Result | Scope & Boundaries |
+| --- | --- | --- | --- |
+| Python Unit & Integration (`unittest`) | `PYTHONPATH=ai-service ai-service/.venv/bin/python -m unittest discover -s ai-service/tests -p "test_*.py" -v` | **20 ran: 19 passed, 1 skipped** (`test_cuda_if_available`), **0 failed** (`4.478 s`) | Covers [test_inlegalbert.py](ai-service/tests/test_inlegalbert.py), [test_inlegalbert_training.py](ai-service/tests/test_inlegalbert_training.py), and [test_architecture_integration.py](ai-service/tests/test_architecture_integration.py) using local/mocked BERT fixtures and mocked vector context. |
+| Node.js Backend (`node --test`) | `cd backend/node-server && node --test test/*.test.js` | **23 passed, 0 failed, 0 skipped** (`1148.386 ms`) | Covers path containment, schema enums, chat context, fail-closed claim validation, HF env stripping, PDFKit multilingual reports, and ownership middleware using mocked/stubbed DB models. |
+| Frontend ESLint | `cd frontend && ./node_modules/.bin/eslint .` | **Exit 0 — 0 errors** (4 pre-existing warnings) | Static linting across React components and contexts. |
+| Frontend Production Build | `cd frontend && ./node_modules/.bin/vite build` | **Succeeded in 268 ms** (`2008` modules bundled) | Verifies Vite/Rollup bundling cleanly. |
+| Live Gemini / Provider Verification | `GET /health/ready`, `GET /health/gemini-probe` | Requires configured `GEMINI_API_KEY`, running Qdrant, and running MongoDB | Not executed as live end-to-end provider runs inside unit test verification above. |
+| Supervised Model Training & Held-Out Eval | `python -m training.inlegalbert ...` | **BLOCKED** (Training infrastructure verified on synthetic smoke data only) | Awaits human-reviewed legal NER and clause datasets (`train.jsonl`, `validation.jsonl`, `held_out.jsonl`); no legal accuracy numbers claimed. |
 
 ---
 
-## Installation
+## P. Development Status and Roadmap
 
-> Steps below use placeholders and example commands where actual configuration values are project-specific. LegalMind AI now runs as **three separate services**: the React.js frontend, the Node.js/Express backend, and the Python/FastAPI AI service.
+### Implemented and Tested
+- Two-tier Express + FastAPI service separation with MongoDB and Qdrant persistence/retrieval.
+- PyMuPDF, DOCX, TXT extraction and local Tesseract (`eng+hin+guj`) OCR with coordinate tracking.
+- English, Hindi, and Gujarati language detection, rule pipelines, and opt-in validated translation gates.
+- Unified `law-ai/InLegalBERT` lazy singleton (offline cache support, sliding windows, original offsets, anchor scoring, and duplicate legacy `legal-bert-base-uncased` removal).
+- Staged LangGraph Risk Engine (7 contract categories + general/judicial/legislative profiles, contradiction & missing-provision checks).
+- Multi-agent LangGraph conversational RAG + fail-closed atomic claim and citation validator.
+- JWT + `tokenVersion` revocation, RBAC (`normal_user`/`admin`), path traversal protection, `HUGGINGFACE_API_KEY` server isolation, and localized PDF report export.
+- React frontend workspace, processing tracker, risk dashboard, Obligations & Deadlines Hub, comparison workspace, chat history, and admin panel.
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/your-username/LegalMind-AI.git
-   cd LegalMind-AI
-   ```
+### Partially Implemented
+- **`InLegalBERT` Semantic & Head Support:** Contextual passage analysis and clause semantic anchor scoring operate with base weights, and loading gates for supervised heads (`ner`, `clauses`) exist and pass synthetic unit tests, but no trained task checkpoints are active yet (`not_configured`).
+- **Admin Pipeline Telemetry & UI Test Automation:** Frontend passes ESLint/Vite production build and backend unit checks, while automated browser/E2E UI testing across live Docker MongoDB + Qdrant containers remains manual/external to unit test scripts.
 
-2. **Set up environment variables**
-   ```bash
-   cp .env.example .env
-   # Edit .env with your configuration values (see Environment Variables below)
-   ```
-
-3. **Set up MongoDB/MySQL**
-   Set up a MongoDB and/or MySQL instance and update the connection string(s) in `.env`.
-
-4. **Configure the Gemini API key**
-   Add your Gemini API key to the AI service's `.env` as `GEMINI_API_KEY`.
-
-5. **Start each service** (example conceptual startup — three terminals):
-
-   **Terminal 1 — Frontend (React.js)**
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
-
-   **Terminal 2 — Main Application Backend (Node.js + Express.js)**
-   ```bash
-   cd backend/node-server
-   npm install
-   npm run dev
-   ```
-
-   **Terminal 3 — AI / Document Processing Service (Python + FastAPI)**
-   ```bash
-   cd ai-service
-   python -m venv venv
-   source venv/bin/activate   # On Windows: venv\Scripts\activate
-   pip install -r requirements.txt
-   uvicorn app.main:app --reload
-   ```
-
-> These are **example commands** reflecting the intended service layout. They should not be treated as confirmed/implemented unless verified against the actual repository.
+### Pending
+- Curation of reviewed, human-annotated Indian legal training datasets (`train`, `validation`, `held_out`).
+- Supervised fine-tuning and per-label calibration of `InLegalBERT` NER and multi-label clause classification heads.
+- Independent held-out legal accuracy benchmarking across contract categories and court/statutory profiles.
+- Quantitative multilingual legal NLP evaluation across Hindi and Gujarati corpora.
+- CUDA GPU inference validation (skipped on CPU-only test environments).
+- Full live Docker Compose E2E integration runs with real Gemini API provider responses.
 
 ---
 
-## Environment Variables
+## Q. Future Enhancements
 
-Example environment variable structure, split by service:
-
-```env
-# Node.js / Express (Main Application Backend)
-PORT=
-DATABASE_URL=
-MONGODB_URI=
-AI_SERVICE_URL=
-
-# FastAPI / AI Service
-GEMINI_API_KEY=
-FAISS_INDEX_PATH=
-UPLOAD_DIR=
-```
-
-> Actual required environment variables depend on the final implementation and deployment setup. Never commit real API keys or credentials to the repository. The final choice of MongoDB vs. MySQL is still pending, so `DATABASE_URL` / `MONGODB_URI` are kept as generic placeholders for now.
+- Collect and peer-review domain-specific Indian legal NER and multi-label clause datasets to train and validate production `InLegalBERT` task checkpoints.
+- Benchmark multilingual Indian legal encoders (e.g., Indic-capable legal models) to bring deeper semantic parity beyond English to Hindi and Gujarati documents.
+- Add hybrid dense + BM25 sparse retrieval inside Qdrant for exact statutory section and clause-number recall.
+- Add automated Playwright/Cypress E2E browser regression suites against containerized MongoDB, Qdrant, Express, and FastAPI services.
+- Expand legal human-in-the-loop review workflows, redline export, and calibrated risk weight validation with legal practitioners.
 
 ---
 
-## API Architecture
+## R. Disclaimer and License
 
-> ⚠️ The endpoints below are **suggested/example endpoints** based on the platform's workflow. They are not confirmed as implemented unless verified against the actual source code.
+### Disclaimer
+**LegalMind AI is an AI-assisted legal document analysis system and is not a substitute for professional legal advice.** Risk scores, missing-provision alerts, extracted entities, clause classifications, obligations, and cited Q&A answers may contain omissions or inaccuracies depending on document quality, OCR accuracy, ambiguous drafting, or unconfigured ML heads. Always consult a qualified legal professional before relying on automated outputs for legal decisions.
 
-### Node.js / Express APIs
-*(Main Application Backend — consumed by the React.js frontend)*
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/auth/register` | Register a new user |
-| POST | `/auth/login` | Authenticate a user |
-| POST | `/documents/upload` | Upload a legal document |
-| GET | `/documents` | List documents owned by the user |
-| GET | `/documents/{id}` | Get details of a specific document |
-| POST | `/documents/{id}/chat` | Ask a question about a document |
-| GET | `/documents/{id}/summary` | Retrieve document summary |
-| GET | `/documents/{id}/risk-analysis` | Retrieve risk analysis results |
-| GET | `/documents/{id}/report` | Download a generated report |
-
-### FastAPI AI APIs
-*(AI / Document Processing Service — called internally by Node.js/Express)*
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/process-document` | Run the full document processing pipeline |
-| POST | `/detect-language` | Detect the language of a document |
-| POST | `/extract-text` | Extract text via OCR/parsing |
-| POST | `/analyze-document` | Run NER, clause extraction, and risk analysis |
-| POST | `/generate-embeddings` | Generate and store document embeddings |
-| POST | `/retrieve` | Retrieve relevant chunks from FAISS |
-| POST | `/query` | Run the LangGraph agentic query workflow |
-| POST | `/validate-citation` | Validate citations for a generated answer |
-
-The FastAPI AI APIs are **internal service endpoints**, intended to be called by the Node.js/Express backend rather than directly by the frontend.
-
----
-
-## Main Features
-
-### Authentication & Authorization
-- Login/Register
-- Role-based access
-- User/Admin separation
-
-### Legal Document Upload
-- PDF/DOCX/TXT
-- File validation
-- Ownership validation
-- Document type selection/auto-detection
-
-### Multilingual Processing
-- English
-- Hindi
-- Gujarati
-- Extensible language support
-
-### Document Intelligence
-- OCR
-- Text extraction
-- Text cleaning
-- NER
-- Clause extraction
-- Clause classification
-
-### Risk Analysis
-- Risk categories
-- Evidence-based scoring
-- Weighted risk calculation
-- Risky clause highlighting
-
-### Document Understanding
-- Summary
-- Key points
-- Important dates
-- Obligations
-
-### RAG & Agentic AI
-- Query analysis
-- LangGraph routing
-- RAG retrieval
-- Risk analysis path
-- Summary path
-- Evidence checking
-
-### Grounded Legal Reasoning
-- Gemini LLM
-- Retrieved evidence
-- Risk findings
-- Citations
-- Citation validation
-
-### Reports
-- Dashboard
-- Risk visualization
-- Clause highlights
-- Summary
-- PDF export
-- Chat history
-
----
-
-## Example User Journey
-
-**Document upload and analysis:**
-
-```
-User
-  ↓
-React.js
-  ↓
-Node.js + Express.js
-  ↓
-Python + FastAPI (AI Service)
-  ↓
-Document Processing (OCR, NER, Clauses, Risk, Summary)
-  ↓
-FAISS (Embeddings & Indexing)
-  ↓
-Node.js + Express.js (stores results in MongoDB/MySQL)
-  ↓
-React.js Dashboard
-```
-
-1. User registers an account.
-2. User logs in.
-3. User uploads an **Employment Contract** (PDF) via the React.js frontend.
-4. Node.js/Express validates the file and ownership, then forwards it to the FastAPI AI service.
-5. FastAPI detects the document language.
-6. OCR/text extraction is performed.
-7. Text is cleaned and chunked.
-8. NER extracts parties, dates, amounts, and obligations.
-9. Clauses are extracted and classified.
-10. The Risk Analysis Engine identifies potentially risky clauses.
-11. A document summary is generated.
-12. Embeddings are generated and stored in FAISS.
-13. Results are returned to Node.js/Express and persisted in MongoDB/MySQL.
-
-**Question answering:**
-
-```
-User
-  ↓
-React.js
-  ↓
-Node.js + Express.js
-  ↓
-Python + FastAPI
-  ↓
-LangGraph
-  ↓
-RAG / Risk / Summary Path
-  ↓
-Evidence Checker
-  ↓
-Gemini LLM
-  ↓
-Citation Validator
-  ↓
-Node.js + Express.js
-  ↓
-React.js
-  ↓
-Answer
-```
-
-14. User asks: *"What is the termination period?"*
-15. Node.js/Express forwards the question to FastAPI.
-16. The Query Analyzer identifies this as a clause/date-related question.
-17. LangGraph routes the query to the appropriate path.
-18. Relevant document chunks are retrieved from FAISS.
-19. The Evidence Checker verifies sufficient evidence exists.
-20. Gemini generates a grounded answer using the retrieved evidence.
-21. The Citation Validator checks the page/section reference.
-22. The answer flows back through FastAPI → Node.js/Express → React.js.
-23. The user receives the answer along with its citation, views the risk dashboard, and exports a report.
-
----
-
-## Multilingual Document Example
-
-Example: a user uploads a document written in **Gujarati**.
-
-```
-Gujarati Document
-   → React.js → Node.js + Express.js → Python + FastAPI
-   → Language Detection
-   → Gujarati Detected
-   → Translation / Internal Processing (if required)
-   → Legal NLP Pipeline (NER, Clause Extraction, Risk Analysis)
-   → RAG Retrieval
-   → Evidence Checking
-   → Gemini Reasoning
-   → Citation Validation
-   → Response returned via Node.js + Express.js → React.js
-   → Displayed in Gujarati
-```
-
-The exact translation and internal-processing strategy (e.g., translate-then-process vs. native multilingual processing) is implementation-dependent and may evolve as the system matures.
-
----
-
-## Security Considerations
-
-| Consideration | Status |
-|---|---|
-| Authentication (Node.js/Express) | Recommended |
-| Password hashing | Recommended |
-| Role-based authorization | Recommended |
-| File ownership checks | Recommended |
-| File type validation | Recommended |
-| File size limits | Recommended |
-| Secure upload handling | Recommended |
-| Secure communication between Node.js/Express and FastAPI | Recommended |
-| Environment variables for secrets | Recommended |
-| Preventing unauthorized document access | Recommended |
-| Validating user access before retrieving document chunks | Recommended |
-| Avoiding exposure of sensitive document content | Recommended |
-| API authentication (both services) | Recommended |
-| Input validation | Recommended |
-
-> These are recommended security practices for the described architecture. Actual implementation status should be verified against the codebase — do not assume a practice is implemented unless confirmed.
-
----
-
-## Privacy Considerations
-
-Legal documents frequently contain sensitive personal and business information. The system is designed with the following privacy principles in mind:
-
-- Documents should be restricted to their respective owners
-- Access control should be applied consistently across all document operations
-- One user's documents should never be exposed to another user
-- Stored files and metadata should be protected from unauthorized access
-- Sensitive document contents should not be logged unnecessarily, including in inter-service communication between Node.js/Express and FastAPI
-
-> No specific encryption standards or compliance certifications (e.g., GDPR, SOC 2) are claimed unless explicitly implemented and verified.
-
----
-
-## Limitations
-
-- AI-generated analysis may contain errors or inaccuracies.
-- Legal interpretation can depend heavily on jurisdiction and context not captured by the system.
-- OCR quality depends on the quality and clarity of the scanned document.
-- Scanned or handwritten documents may be harder to process accurately.
-- Translation (for Hindi/Gujarati documents) may affect legal meaning or nuance.
-- Risk scores are analytical indicators, not definitive legal judgments.
-- The system does not replace a qualified lawyer.
-- Unsupported or unusual document types may produce lower-quality results.
-- Citation validation improves grounding but does not guarantee legal correctness.
-- The two-service architecture (Node.js/Express + FastAPI) introduces additional inter-service communication that must be reliable for the system to function end-to-end.
-
----
-
-## Future Enhancements
-
-- Support for additional languages
-- Support for additional document types
-- Improved multilingual legal language models
-- Enhanced OCR accuracy
-- More advanced clause classification models
-- More sophisticated risk scoring models
-- Hybrid search (keyword + semantic retrieval)
-- Improved retrieval reranking
-- Cloud deployment options
-- Additional document storage options
-- Advanced access control mechanisms
-- Document comparison features
-- Version tracking for documents
-- Collaboration features for teams
-- Lawyer review / hand-off workflow
-- Finalizing the application database choice (MongoDB vs. MySQL)
-
-> These are planned/future directions and are **not** part of the currently defined architecture.
-
----
-
-## Demo Documents
-
-For demonstration and development purposes, publicly available legal document templates and model agreements can be obtained from official/government sources and other appropriately licensed sources.
-
-Examples include:
-- Startup India templates
-- Government of India model property documents
-- Other appropriately licensed legal document sources
-
-> These demonstration documents are used for showcasing the platform's document analysis capabilities. They are not described as a "training dataset," and no claim is made that the AI models are trained on them unless explicitly implemented.
-
----
-
-## Disclaimer
-
-**LegalMind AI is an AI-assisted legal document analysis system and is not a substitute for professional legal advice. Users should consult a qualified legal professional for decisions requiring legal advice.**
-
-LegalMind AI is intended for AI-assisted legal document analysis, information retrieval, summarization, and risk insight generation. It does not provide legal advice and does not replace a qualified legal professional. Users should consult a lawyer for legal decisions or interpretation requiring professional advice.
-
----
-
-## License
-
-*To be decided.*
-
----
-
-### Currently Defined Architecture vs. Suggested Implementation Details
-
-To keep this README accurate:
-
-- **Currently Defined Architecture** — The two-service backend split (Node.js/Express + Python/FastAPI), the System Workflow, Document Processing Pipeline, LangGraph Agentic Workflow, RAG Architecture, Risk Analysis, and Evidence/Citation Validation reflect the finalized design of LegalMind AI.
-- **Suggested Implementation Details** — Sections such as Project Structure, API Architecture, Installation commands, and Environment Variables are labeled as *suggested/example* and should be verified against the actual codebase before being treated as fact.
-- **Future Enhancements** — Explicitly not part of the current architecture; listed as potential future directions only, including the still-pending MongoDB vs. MySQL decision.
+### License
+*To be decided.* (No open-source `LICENSE` file has been added to the repository yet.)

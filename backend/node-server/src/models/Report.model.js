@@ -38,6 +38,7 @@ const ReportSchema = new mongoose.Schema(
     includesSummary:      { type: Boolean, default: true  },
     includesRiskAnalysis: { type: Boolean, default: true  },
     includesClauses:      { type: Boolean, default: true  },
+    claimValidationApplied: { type: Boolean, default: false },
     includesChatHistory:  { type: Boolean, default: false },
 
     generatedAt:   { type: Date,   default: null },

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { MIN_PASSWORD_LENGTH } from '../config/constants';
 import ThemeToggle from '../components/ThemeToggle';
 
 export default function RegisterPage() {
@@ -28,8 +29,8 @@ export default function RegisterPage() {
     e.preventDefault();
     setError('');
 
-    if (form.password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (form.password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
       return;
     }
     if (form.password !== form.confirm) {

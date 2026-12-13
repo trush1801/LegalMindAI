@@ -7,11 +7,13 @@ import {
   useState,
 } from 'react';
 import { authAPI } from '../services/api';
+import { STORAGE_KEYS } from '../config/constants';
+import { sharedPageImageCache } from '../utils/pageImageCache';
 
 const AuthContext = createContext(null);
 
-const TOKEN_KEY = 'lm_token';
-const USER_KEY = 'lm_user';
+const TOKEN_KEY = STORAGE_KEYS.TOKEN;
+const USER_KEY = STORAGE_KEYS.USER;
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -99,8 +101,13 @@ export function AuthProvider({ children }) {
   );
 
   const logout = useCallback(() => {
+    const hasToken = Boolean(localStorage.getItem(TOKEN_KEY));
+    if (hasToken && authAPI?.logout) {
+      authAPI.logout().catch(() => {});
+    }
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    sharedPageImageCache.clear();
     setToken(null);
     setUser(null);
   }, []);
@@ -131,6 +138,7 @@ export function AuthProvider({ children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {

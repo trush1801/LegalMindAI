@@ -1,0 +1,440 @@
+{
+  "category_id": "business",
+  "display_name": "Business Agreement",
+  "aliases": [
+    "msa",
+    "sow",
+    "vendor",
+    "service",
+    "partnership",
+    "business agreement",
+    "software development services agreement"
+  ],
+  "detection_keywords": {
+    "en": [
+      "software development services agreement",
+      "software development",
+      "master services agreement",
+      "statement of work",
+      "vendor agreement",
+      "service level agreement",
+      "scope of services",
+      "partnership agreement"
+    ],
+    "hi": [
+      "सेवा समझौता",
+      "व्यापार समझौता",
+      "साझेदारी"
+    ],
+    "gu": [
+      "સેવા કરાર",
+      "વ્યવસાય કરાર",
+      "ભાગીદારી"
+    ]
+  },
+  "clause_taxonomy": {
+    "payment": [
+      "payment",
+      "invoice",
+      "fees",
+      "withhold"
+    ],
+    "intellectual_property": [
+      "intellectual property",
+      "work product",
+      "ownership",
+      "license"
+    ],
+    "termination": [
+      "terminate",
+      "termination",
+      "convenience",
+      "breach"
+    ],
+    "liability": [
+      "liability",
+      "indemnity",
+      "damages",
+      "cap"
+    ]
+  },
+  "required_provisions": [
+    "scope",
+    "fees and payment",
+    "acceptance criteria",
+    "liability cap",
+    "intellectual property",
+    "confidentiality",
+    "data protection",
+    "termination",
+    "dispute resolution",
+    "governing law",
+    "force majeure",
+    "execution"
+  ],
+  "date_duration_labels": {
+    "duration": "service term",
+    "notice": "termination notice",
+    "cure": "cure period",
+    "lock_in": "minimum commitment"
+  },
+  "party_role_labels": [
+    "Client",
+    "Service Provider",
+    "Vendor",
+    "Customer",
+    "Partner"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "contract terms",
+      "note": "Confirm enforceability under the governing law.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "BUS_UNCAPPED_LIABILITY",
+      "name": "Uncapped contractual liability",
+      "applies_to_clause_types": [
+        "liability",
+        "indemnity"
+      ],
+      "patterns": [
+        "(?i)unlimited liability",
+        "(?i)without limitation(?: of)? liability",
+        "(?i)no cap on (?:the )?liability",
+        "\\b(?:liable|liability)\\b.{0,100}\\bwithout (?:any |a )?(?:financial |aggregate )?cap\\b"
+      ],
+      "severity": "CRITICAL",
+      "weight": 10,
+      "party_perspective": "party exposed to liability",
+      "description_template": "The clause provides for uncapped liability.",
+      "impact_template": "Potential losses may exceed the contract value.",
+      "recommendation_template": "Negotiate a proportionate aggregate liability cap and appropriate exclusions.",
+      "confidence": 0.9,
+      "risk_type": "uncapped_liability",
+      "exclusions": [
+        "\\b(?:no|not|never)\\b.{0,75}\\b(?:unlimited liability|liability without (?:any )?(?:limit|cap))",
+        "\\bunlimited liability\\b.{0,30}\\b(?:is not imposed|shall not apply|is excluded)"
+      ]
+    },
+    {
+      "id": "BUS_PAYMENT_DELAY",
+      "name": "Extended payment terms",
+      "applies_to_clause_types": [
+        "payment"
+      ],
+      "patterns": [
+        "(?i)(?:within|net) *(?:sixty|90|ninety|one hundred and twenty|120) +days"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "service provider",
+      "description_template": "Payment is due on an extended timeline.",
+      "impact_template": "Extended collection time can create working-capital pressure.",
+      "recommendation_template": "Set a shorter payment period and a defined dispute process.",
+      "confidence": 0.78
+    },
+    {
+      "id": "BUS_UNILATERAL_SCOPE",
+      "name": "Unilateral scope changes",
+      "applies_to_clause_types": [
+        "purpose_scope",
+        "deliverables"
+      ],
+      "patterns": [
+        "(?i)(?:client|customer|company) may (?:at any time )?(?:unilaterally )?(?:change|modify|revise) (?:the )?(?:scope|services|specifications)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "service provider",
+      "description_template": "One party may change the scope without mutual approval.",
+      "impact_template": "The performing party may face unpriced work or schedule changes.",
+      "recommendation_template": "Require written change control with corresponding price and schedule adjustments.",
+      "confidence": 0.84,
+      "risk_type": "unilateral_scope",
+      "requires": [
+        "\\b(?:unilateral\\w*|at any time|sole discretion|without.{0,50}consent)\\b"
+      ],
+      "exclusions": [
+        "\\b(?:only with|subject to).{0,60}(?:mutual|consent|written approval)"
+      ]
+    },
+    {
+      "id": "BUS_NO_ACCEPTANCE",
+      "name": "No objective acceptance criteria",
+      "applies_to_clause_types": [
+        "acceptance",
+        "deliverables"
+      ],
+      "patterns": [
+        "(?i)acceptance (?:is )?at the (?:sole )?discretion of"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "service provider",
+      "description_template": "Acceptance depends on subjective discretion rather than objective criteria.",
+      "impact_template": "Payment and completion may be delayed by subjective rejection.",
+      "recommendation_template": "Define measurable acceptance tests, review periods, and deemed acceptance.",
+      "confidence": 0.8
+    },
+    {
+      "id": "BUS_UNCLEAR_IP_OWNERSHIP",
+      "name": "Unclear ownership of work product",
+      "applies_to_clause_types": [
+        "intellectual_property",
+        "ownership"
+      ],
+      "patterns": [
+        "(?i)ownership of (?:work product|deliverables|intellectual property).{0,60}(?:to be agreed|determined later|not specified)"
+      ],
+      "severity": "HIGH",
+      "weight": 6,
+      "party_perspective": "both parties",
+      "description_template": "Ownership of deliverables or work product is not settled in the agreement.",
+      "impact_template": "Each party may have conflicting expectations about reuse, licensing, or control.",
+      "recommendation_template": "State ownership, background IP, license scope, and assignment timing for each deliverable.",
+      "confidence": 0.78
+    },
+    {
+      "id": "BUS_NO_DATA_PROTECTION",
+      "name": "No data protection terms detected",
+      "applies_to_clause_types": [
+        "data_protection",
+        "*"
+      ],
+      "patterns": [],
+      "missing_when_all_text_lacks": [
+        "data protection",
+        "personal data",
+        "data processing",
+        "security incident",
+        "customer records shall",
+        "personally identifiable information",
+        "personally identifying information",
+        "व्यक्तिगत डेटा",
+        "વ્યક્તિગત ડેટા"
+      ],
+      "severity": "HIGH",
+      "weight": 5,
+      "party_perspective": "party disclosing or processing data",
+      "description_template": "No data-protection or personal-data handling terms were detected.",
+      "impact_template": "The parties' security, handling, and incident responsibilities may be unclear.",
+      "recommendation_template": "Define data roles, permitted purposes, security measures, retention, and incident notice.",
+      "confidence": 0.6,
+      "relevance": [
+        "\\b(?:service provider|software|data|outsourc\\w*|hosting|subscription|customer records)\\b"
+      ]
+    },
+    {
+      "id": "BUS_NO_SLA",
+      "name": "No service level or response commitments",
+      "applies_to_clause_types": [
+        "service_levels",
+        "warranties",
+        "acceptance"
+      ],
+      "patterns": [
+        "(?i)service level.{0,80}(?:not provided|not applicable|excluded)",
+        "(?i)no uptime or response time commitment"
+      ],
+      "severity": "MEDIUM",
+      "weight": 4,
+      "party_perspective": "customer",
+      "description_template": "The agreement disclaims or omits service levels and response commitments.",
+      "impact_template": "The customer may have no measurable service standard or remedy for poor performance.",
+      "recommendation_template": "Specify availability, response and resolution targets, measurement, and service credits.",
+      "confidence": 0.74
+    },
+    {
+      "id": "BUS_UNILATERAL_PRICING",
+      "version": "2.0",
+      "name": "Unilateral pricing changes",
+      "risk_type": "unilateral_pricing",
+      "applies_to_clause_types": [
+        "payment",
+        "variation"
+      ],
+      "patterns": [
+        "\\b(?:increase|revise|change|reset|adjust)\\s+(?:its |the |all )?(?:prices?|fees?|rates?)\\b.{0,55}\\b(?:at any time|sole discretion|without (?:prior )?notice|unilaterally)\\b"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Client",
+      "description_template": "The customer may face price increases without a defined limit or adequate notice.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Tie changes to an agreed formula and provide notice and termination rights."
+    },
+    {
+      "id": "BUS_UNILATERAL_SUSPENSION",
+      "version": "2.0",
+      "name": "Discretionary service suspension",
+      "risk_type": "unilateral_suspension",
+      "applies_to_clause_types": [
+        "termination",
+        "service_levels",
+        "purpose_scope"
+      ],
+      "patterns": [
+        "\\bsuspend\\s+(?:the |any |all )?(?:services?|performance)\\b.{0,75}\\b(?:at any time|sole discretion|without (?:prior )?notice|without cause)\\b"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Client",
+      "description_template": "Discretionary suspension may interrupt access to contracted services.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Set objective triggers, notice, cure, and restoration commitments."
+    },
+    {
+      "id": "BUS_EXCLUSIVE_SUPPLY",
+      "version": "2.0",
+      "name": "Broad exclusivity",
+      "risk_type": "broad_exclusivity",
+      "applies_to_clause_types": [
+        "purpose_scope",
+        "payment"
+      ],
+      "patterns": [
+        "\\b(?:purchase|obtain|source|procure)\\b.{0,55}\\b(?:all requirements|exclusively|solely)\\b.{0,60}\\b(?:supplier|provider)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "Client",
+      "description_template": "A broad exclusivity requirement can restrict sourcing options.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Specify products, duration, minimum performance, and exceptions."
+    },
+    {
+      "id": "BUS_WARRANTIES_DISCLAIMED",
+      "version": "2.0",
+      "name": "Broad warranty disclaimer",
+      "risk_type": "warranty_disclaimer",
+      "applies_to_clause_types": [
+        "warranties"
+      ],
+      "patterns": [
+        "\\b(?:disclaim\\w*|exclude\\w*) (?:any and )?all warrant(?:y|ies)\\b.{0,60}\\b(?:express|implied|fitness|merchantability)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "Client",
+      "description_template": "The customer may have limited contractual assurance about service quality.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Specify measurable warranties and remedies for material nonconformity."
+    },
+    {
+      "id": "BUS_UNCAPPED_DELAY_PENALTY",
+      "risk_type": "uncapped_delay_penalty",
+      "name": "Delay penalties have no aggregate ceiling",
+      "patterns": [
+        "penalty.{1,140}without (?:any |a )?maximum aggregate penalty"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Delay penalties have no aggregate ceiling.",
+      "impact_template": "Daily charges can accumulate throughout a delay.",
+      "recommendation_template": "Specify an aggregate ceiling and excusable delays."
+    },
+    {
+      "id": "BUS_UNILATERAL_DEDUCTION",
+      "risk_type": "unilateral_deduction",
+      "name": "Deduction of disputed amounts without notice",
+      "patterns": [
+        "may deduct disputed amounts.{0,90}without prior notice"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Deduction of disputed amounts without notice.",
+      "impact_template": "Invoice proceeds can be withheld before a dispute is heard.",
+      "recommendation_template": "Require notice and a dispute process."
+    },
+    {
+      "id": "BUS_SUBJECTIVE_ACCEPTANCE",
+      "risk_type": "subjective_acceptance",
+      "name": "Acceptance at sole discretion",
+      "patterns": [
+        "may reject deliverables.{0,40}sole discretion"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Acceptance at sole discretion.",
+      "impact_template": "Acceptance and payment can depend on subjective judgment.",
+      "recommendation_template": "Define acceptance tests and a response deadline."
+    },
+    {
+      "id": "BUS_ONE_WAY_CONFIDENTIALITY",
+      "risk_type": "one_way_confidentiality",
+      "name": "One party lacks reciprocal confidentiality duties",
+      "patterns": [
+        "has no corresponding confidentiality obligation"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "One party lacks reciprocal confidentiality duties.",
+      "impact_template": "One party’s information lacks equivalent protection.",
+      "recommendation_template": "Specify reciprocal confidentiality duties."
+    },
+    {
+      "id": "BUS_BACKGROUND_IP_ASSIGNMENT",
+      "risk_type": "background_ip_assignment",
+      "name": "Assignment includes pre-existing intellectual property",
+      "patterns": [
+        "including.{0,65}pre-existing (?:tools|libraries|materials).{0,120}exclusive property"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Assignment includes pre-existing intellectual property.",
+      "impact_template": "Existing assets may transfer along with project work.",
+      "recommendation_template": "Exclude background assets and license necessary components."
+    },
+    {
+      "id": "BUS_BROAD_INDEMNIFICATION",
+      "risk_type": "broad_indemnification",
+      "name": "Indemnity includes the beneficiary’s own negligence",
+      "patterns": [
+        "shall indemnify.{0,180}caused solely by.{0,55}negligence"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Indemnity includes the beneficiary’s own negligence.",
+      "impact_template": "The indemnifier can bear claims caused solely by the beneficiary.",
+      "recommendation_template": "Carve out claims caused by the beneficiary."
+    },
+    {
+      "id": "BUS_INDEFINITE_DATA_RETENTION",
+      "risk_type": "indefinite_data_retention",
+      "name": "Indefinite retention after termination",
+      "patterns": [
+        "may retain.{0,80}personal data indefinitely after termination"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Indefinite retention after termination.",
+      "impact_template": "Personal information can remain with the supplier after services end.",
+      "recommendation_template": "Agree a deletion schedule and documented exceptions."
+    },
+    {
+      "id": "BUS_BREACH_NOTICE_DELAY",
+      "risk_type": "breach_notice_delay",
+      "name": "Extended breach notification window",
+      "patterns": [
+        "shall notify.{0,80}data breach within (?:[1-9]\\d+|[4-9]) calendar days"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Extended breach notification window.",
+      "impact_template": "Delayed notice can impede incident response.",
+      "recommendation_template": "Agree a prompt initial notification and update schedule."
+    },
+    {
+      "id": "BUS_UNRESTRICTED_SUBCONTRACTING",
+      "risk_type": "unrestricted_subcontracting",
+      "name": "Subcontracting without prior approval",
+      "patterns": [
+        "may (?:appoint|engage) subcontractors without (?:obtaining )?prior (?:written )?(?:approval|consent)"
+      ],
+      "severity": "HIGH",
+      "party_perspective": "Unknown",
+      "description_template": "Subcontracting without prior approval.",
+      "impact_template": "The client has limited control over delegated work.",
+      "recommendation_template": "Require approval for material subcontractors."
+    }
+  ]
+}

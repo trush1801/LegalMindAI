@@ -1,0 +1,96 @@
+{
+  "category_id": "general_other",
+  "display_name": "General / Other Agreement",
+  "aliases": [
+    "general",
+    "other",
+    "agreement",
+    "contract",
+    "unknown"
+  ],
+  "detection_keywords": {
+    "en": [
+      "general agreement",
+      "other agreement",
+      "unclassified agreement"
+    ],
+    "hi": [
+      "सामान्य समझौता",
+      "अन्य अनुबंध"
+    ],
+    "gu": [
+      "સામાન્ય કરાર",
+      "અન્ય કરાર"
+    ]
+  },
+  "clause_taxonomy": {
+    "termination": [
+      "terminate",
+      "termination"
+    ],
+    "liability": [
+      "liability",
+      "indemnity"
+    ],
+    "payment": [
+      "payment",
+      "fees"
+    ],
+    "dispute_resolution": [
+      "dispute",
+      "arbitration"
+    ],
+    "governing_law": [
+      "governing law",
+      "jurisdiction"
+    ]
+  },
+  "required_provisions": [
+    "parties and scope",
+    "payment",
+    "term and termination",
+    "liability",
+    "confidentiality",
+    "dispute resolution",
+    "governing law",
+    "execution"
+  ],
+  "date_duration_labels": {
+    "duration": "agreement term",
+    "notice": "notice period",
+    "cure": "cure period"
+  },
+  "party_role_labels": [
+    "Party",
+    "Counterparty"
+  ],
+  "statutory_notes": [
+    {
+      "topic": "unclassified document",
+      "note": "Document category confidence is low; have the agreement reviewed by counsel.",
+      "verify_with_lawyer": true
+    }
+  ],
+  "risk_rules": [
+    {
+      "id": "GEN_UNDEFINED_OBLIGATION",
+      "version": "2.0",
+      "name": "Obligation deferred without a decision process",
+      "risk_type": "undefined_obligation",
+      "applies_to_clause_types": [
+        "payment",
+        "purpose_scope",
+        "term",
+        "deliverables"
+      ],
+      "patterns": [
+        "\\b(?:payment amount|deliverables|scope of services|effective date)\\b.{0,40}\\b(?:is|are|shall be)?\\s*(?:to be agreed|to be determined|not specified)\\b"
+      ],
+      "severity": "MEDIUM",
+      "party_perspective": "Both parties",
+      "description_template": "A material term is left open, creating room for disagreement about performance.",
+      "impact_template": "The consequences depend on the scope of the cited term and applicable protections.",
+      "recommendation_template": "Set the term or an objective process, time limit, and fallback."
+    }
+  ]
+}

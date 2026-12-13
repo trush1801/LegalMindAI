@@ -7,6 +7,7 @@ const Document       = require('../models/Document.model');
 const RiskFinding    = require('../models/RiskFinding.model');
 const AnalysisResult = require('../models/AnalysisResult.model');
 const AuditLog         = require('../models/AuditLog.model');
+const Report           = require('../models/Report.model');
 const PlatformSettings = require('../models/PlatformSettings.model');
 const { logAuditEvent } = require('../services/audit.service');
 const { retryDocumentProcessing } = require('../services/document.service');
@@ -444,6 +445,7 @@ const restoreUser = async (req, res) => {
 // ── GET /api/admin/stats ──────────────────────────────────
 const getSystemStats = async (req, res) => {
   try {
+    const activeDocFilter = { isDeleted: { $ne: true } };
     const [
       totalUsers,
       activeUsers,
@@ -452,17 +454,43 @@ const getSystemStats = async (req, res) => {
       totalDocuments,
       processingDocuments,
       completedDocuments,
+      partiallyProcessedDocuments,
       failedDocuments,
+      totalReports,
+      riskLevelsRaw,
+      categoryRaw,
     ] = await Promise.all([
       User.countDocuments({ isDeleted: { $ne: true } }),
       User.countDocuments({ isActive: true, isDeleted: { $ne: true } }),
       User.countDocuments({ role: 'admin', isDeleted: { $ne: true } }),
       User.countDocuments({ isDeleted: true }),
-      Document.countDocuments(),
-      Document.countDocuments({ processingStatus: 'processing' }),
-      Document.countDocuments({ processingStatus: 'completed' }),
-      Document.countDocuments({ processingStatus: 'failed' }),
+      Document.countDocuments(activeDocFilter),
+      Document.countDocuments({ ...activeDocFilter, processingStatus: { $in: ['pending', 'uploaded', 'queued', 'processing', 'retrying'] } }),
+      Document.countDocuments({ ...activeDocFilter, processingStatus: 'completed' }),
+      Document.countDocuments({ ...activeDocFilter, processingStatus: 'partially_processed' }),
+      Document.countDocuments({ ...activeDocFilter, processingStatus: 'failed' }),
+      Report.countDocuments(),
+      RiskFinding.aggregate([
+        { $group: { _id: '$overallRiskLevel', count: { $sum: 1 } } },
+      ]),
+      Document.aggregate([
+        { $match: activeDocFilter },
+        { $group: { _id: '$documentType', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+      ]),
     ]);
+
+    const riskDistribution = { low: 0, medium: 0, high: 0, critical: 0 };
+    riskLevelsRaw.forEach((r) => {
+      if (r._id && Object.prototype.hasOwnProperty.call(riskDistribution, r._id)) {
+        riskDistribution[r._id] = r.count;
+      }
+    });
+
+    const categoryDistribution = categoryRaw.map((c) => ({
+      category: c._id || 'other',
+      count: c.count,
+    }));
 
     res.status(200).json({
       success: true,
@@ -475,11 +503,17 @@ const getSystemStats = async (req, res) => {
           deleted: deletedUsers,
         },
         documents: {
-          total:      totalDocuments,
-          processing: processingDocuments,
-          completed:  completedDocuments,
-          failed:     failedDocuments,
+          total:              totalDocuments,
+          processing:         processingDocuments,
+          completed:          completedDocuments,
+          partiallyProcessed: partiallyProcessedDocuments,
+          failed:             failedDocuments,
         },
+        reports: {
+          total: totalReports,
+        },
+        riskDistribution,
+        categoryDistribution,
         system: {
           timestamp:   new Date().toISOString(),
           environment: process.env.NODE_ENV,
@@ -617,12 +651,18 @@ const getAdminAnalytics = async (req, res) => {
     ]);
 
     // Build Status Breakdown Map
-    const statusMap = { completed: 0, processing: 0, failed: 0, pending: 0 };
+    const statusMap = { completed: 0, partially_processed: 0, processing: 0, failed: 0, pending: 0 };
     statusBreakdown.forEach((s) => {
-      if (s._id) statusMap[s._id] = s.count;
+      if (!s._id) return;
+      if (['queued', 'retrying', 'uploaded'].includes(s._id)) {
+        statusMap.processing += s.count;
+      } else if (Object.prototype.hasOwnProperty.call(statusMap, s._id)) {
+        statusMap[s._id] += s.count;
+      }
     });
 
     const completedAnalyses = statusMap.completed;
+    const partiallyProcessedAnalyses = statusMap.partially_processed;
     const failedAnalyses = statusMap.failed;
     const processingAnalyses = statusMap.processing;
     const pendingAnalyses = statusMap.pending;
@@ -947,6 +987,7 @@ const getPipelineTelemetry = async (req, res) => {
       processingDocs,
       completedDocs,
       failedDocs,
+      partialDocs,
       extractingDocs,
       classifyingDocs,
       analyzingDocs,
@@ -955,12 +996,16 @@ const getPipelineTelemetry = async (req, res) => {
       Document.countDocuments(baseFilter),
       Document.countDocuments({ ...baseFilter, processingStatus: 'pending' }),
       Document.countDocuments({ ...baseFilter, processingStatus: 'processing' }),
-      Document.countDocuments({ ...baseFilter, processingStatus: 'completed' }),
+      Document.countDocuments({ ...baseFilter, processingStatus: 'completed', ragAvailable: true }),
       Document.countDocuments({ ...baseFilter, processingStatus: 'failed' }),
-      Document.countDocuments({ ...baseFilter, processingStage: 'extracting', processingStatus: { $ne: 'failed' } }),
-      Document.countDocuments({ ...baseFilter, processingStage: 'classifying', processingStatus: { $ne: 'failed' } }),
-      Document.countDocuments({ ...baseFilter, processingStage: 'analyzing', processingStatus: { $ne: 'failed' } }),
-      Document.countDocuments({ ...baseFilter, processingStage: 'indexing', processingStatus: { $ne: 'failed' } }),
+      Document.countDocuments({ ...baseFilter, $or: [
+        { processingStatus: 'partially_processed' },
+        { processingStatus: 'completed', ragAvailable: { $ne: true } },
+      ] }),
+      Document.countDocuments({ ...baseFilter, processingStage: { $in: ['extracting', 'text_extraction', 'multilingual_ocr', 'language_detection', 'text_normalization', 'text_chunking'] }, processingStatus: { $ne: 'failed' } }),
+      Document.countDocuments({ ...baseFilter, processingStage: { $in: ['classifying', 'document_classification', 'inlegalbert_model', 'inlegalbert_analysis', 'inlegalbert_ner', 'inlegalbert_clause_classification', 'named_entity_recognition', 'clause_extraction'] }, processingStatus: { $ne: 'failed' } }),
+      Document.countDocuments({ ...baseFilter, processingStage: { $in: ['analyzing', 'risk_analysis', 'summary_generation', 'evidence_validation', 'translation', 'translation_validation'] }, processingStatus: { $ne: 'failed' } }),
+      Document.countDocuments({ ...baseFilter, processingStage: { $in: ['indexing', 'embedding_generation', 'vector_storage', 'report_generation'] }, processingStatus: { $ne: 'failed' } }),
     ]);
 
     // 2. Average Duration from Completed Documents
@@ -986,7 +1031,8 @@ const getPipelineTelemetry = async (req, res) => {
       documentSubtype:      doc.documentSubtype,
       fileSize:             doc.fileSize,
       fileFormat:           doc.fileFormat,
-      processingStatus:     doc.processingStatus,
+      processingStatus:     doc.processingStatus === 'completed' && !doc.ragAvailable ? 'partially_processed' : doc.processingStatus,
+      ragAvailable:         doc.ragAvailable === true,
       processingStage:      doc.processingStage || (doc.processingStatus === 'completed' ? 'completed' : doc.processingStatus === 'failed' ? 'failed' : 'extracting'),
       processingProgress:   doc.processingProgress !== undefined && doc.processingProgress !== null ? doc.processingProgress : (doc.processingStatus === 'completed' ? 100 : 0),
       processingDurationMs: doc.processingDurationMs,
@@ -1005,7 +1051,7 @@ const getPipelineTelemetry = async (req, res) => {
     }));
 
     const activeCount = pendingDocs + processingDocs;
-    const terminalCount = completedDocs + failedDocs;
+    const terminalCount = completedDocs + failedDocs + partialDocs;
     const successRate = terminalCount > 0 ? Number(((completedDocs / terminalCount) * 100).toFixed(1)) : 100;
 
     res.status(200).json({
@@ -1016,6 +1062,7 @@ const getPipelineTelemetry = async (req, res) => {
           active: activeCount,
           completed: completedDocs,
           failed: failedDocs,
+          partiallyProcessed: partialDocs,
           successRate,
           avgDurationMs,
           avgDurationSeconds: avgDurationMs ? Number((avgDurationMs / 1000).toFixed(2)) : 0,
@@ -1028,6 +1075,7 @@ const getPipelineTelemetry = async (req, res) => {
           indexing: indexingDocs,
           completed: completedDocs,
           failed: failedDocs,
+          partiallyProcessed: partialDocs,
         },
         queue: formattedQueue,
       },

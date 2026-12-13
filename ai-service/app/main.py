@@ -10,7 +10,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.settings import settings
-from app.routers import health, document, language, extraction, preprocessing, analysis,risk,vector,query
+from app.services.inlegalbert_service import inlegalbert
+from app.services.embedding_service import close_embedding_service
+from app.services.generation_service import close_generation_client
+from app.services.vector_service import close_vector_service
+from app.routers import health, document, extraction, analysis, risk, vector, query
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,11 +26,16 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("LegalMind AI Service starting up...")
+    logger.info("English legal NLP initialization=%s", inlegalbert.health()["initialization_status"])
     logger.info(f"Version: {settings.APP_VERSION}")
     logger.info(f"Upload directory: {settings.UPLOAD_DIR}")
-    logger.info(f"FAISS index path: {settings.FAISS_INDEX_PATH}")
-    yield
-    logger.info("LegalMind AI Service shutting down...")
+    try:
+        yield
+    finally:
+        close_generation_client()
+        close_vector_service()
+        close_embedding_service()
+        logger.info("LegalMind AI Service shutting down...")
 
 
 app = FastAPI(
@@ -47,12 +56,10 @@ app.add_middleware(
 # Routers
 app.include_router(health.router,          prefix="/health")
 app.include_router(document.router)
-app.include_router(language.router)
 app.include_router(extraction.router)
-app.include_router(preprocessing.router) 
-app.include_router(analysis.router)   # ← ADD THIS LINE
-app.include_router(risk.router)  
-app.include_router(vector.router) 
+app.include_router(analysis.router)
+app.include_router(risk.router)
+app.include_router(vector.router)
 app.include_router(query.router)
 
 @app.get("/")

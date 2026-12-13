@@ -23,24 +23,25 @@ Pipeline position:
   Preprocessing (Part 07) → [Clause Extraction] → Risk Analysis (Part 09)
 """
 
+import hashlib
 import logging
+from app.services.legal_text import legal_terminology
 import re
-import uuid
 import numpy as np
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 
+from app.services.category_registry import evaluate_configured_provisions, load_categories, resolve_category
+from app.services.extraction_service import classify_segment
+
 logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────
-# Legal-BERT Model Loader (Lazy Singleton)
+# Legal-BERT Model Loader (Unified via InLegalBERT Singleton)
 # ─────────────────────────────────────────────────────────────
 
-LEGAL_BERT_MODEL_NAME = "nlpaueb/legal-bert-base-uncased"
+LEGAL_BERT_MODEL_NAME = "law-ai/InLegalBERT"
 
-_legal_bert_tokenizer = None
-_legal_bert_model     = None
-_legal_bert_anchors   = None
 _legal_bert_available = None  # None = untried, True = ready, False = unavailable
 
 
@@ -49,34 +50,53 @@ _legal_bert_available = None  # None = untried, True = ready, False = unavailabl
 # ─────────────────────────────────────────────────────────────
 
 CLAUSE_TAXONOMY: dict[str, dict] = {
-    "payment":              {"label": "Payment Terms",         "significance": "HIGH",   "risk_areas": ["financial", "contractual"]},
-    "confidentiality":      {"label": "Confidentiality",       "significance": "HIGH",   "risk_areas": ["legal", "data_privacy"]},
-    "intellectual_property":{"label": "Intellectual Property", "significance": "CRITICAL","risk_areas": ["legal", "operational"]},
-    "liability":            {"label": "Limitation of Liability","significance": "HIGH",   "risk_areas": ["financial", "legal"]},
-    "indemnity":            {"label": "Indemnification",       "significance": "HIGH",   "risk_areas": ["financial", "legal"]},
-    "termination":          {"label": "Termination",           "significance": "HIGH",   "risk_areas": ["contractual", "operational"]},
-    "dispute_resolution":   {"label": "Dispute Resolution",    "significance": "MEDIUM", "risk_areas": ["legal"]},
-    "governing_law":        {"label": "Governing Law & Jurisdiction","significance": "MEDIUM","risk_areas": ["legal"]},
-    "governing_law_dispute":{"label": "Governing Law and Dispute Resolution","significance": "MEDIUM","risk_areas": ["legal"]},
-    "warranties":           {"label": "Warranties & Disclaimers","significance": "HIGH",  "risk_areas": ["legal", "contractual"]},
-    "data_protection":      {"label": "Data Protection & Security","significance": "HIGH","risk_areas": ["compliance", "data_privacy"]},
+    "payment":              {"label": "Payment & Compensation", "significance": "HIGH",   "risk_areas": ["financial", "payment", "contractual"]},
+    "rent":                 {"label": "Rent",                  "significance": "HIGH",   "risk_areas": ["financial", "property", "payment"]},
+    "security_deposit":     {"label": "Security Deposit",      "significance": "HIGH",   "risk_areas": ["financial", "property"]},
+    "refund":               {"label": "Refund & Cancellation", "significance": "MEDIUM", "risk_areas": ["financial", "contractual"]},
+    "confidentiality":      {"label": "Confidentiality",       "significance": "HIGH",   "risk_areas": ["confidentiality", "data_privacy"]},
+    "non_disclosure":       {"label": "Non-Disclosure",        "significance": "HIGH",   "risk_areas": ["confidentiality", "contractual"]},
+    "intellectual_property":{"label": "Intellectual Property", "significance": "CRITICAL","risk_areas": ["intellectual_property", "operational"]},
+    "ownership":            {"label": "Ownership",             "significance": "HIGH",   "risk_areas": ["intellectual_property", "property"]},
+    "liability":            {"label": "Limitation of Liability","significance": "HIGH",   "risk_areas": ["liability", "financial"]},
+    "indemnity":            {"label": "Indemnification",       "significance": "HIGH",   "risk_areas": ["indemnification", "financial"]},
+    "termination":          {"label": "Termination",           "significance": "HIGH",   "risk_areas": ["termination", "operational"]},
+    "term":                 {"label": "Term & Possession",     "significance": "MEDIUM", "risk_areas": ["termination", "contractual"]},
+    "occupancy":            {"label": "Use & Occupancy",       "significance": "MEDIUM", "risk_areas": ["property", "contractual"]},
+    "dispute_resolution":   {"label": "Dispute Resolution",    "significance": "MEDIUM", "risk_areas": ["dispute_litigation"]},
+    "arbitration":          {"label": "Arbitration",           "significance": "MEDIUM", "risk_areas": ["dispute_litigation", "procedural"]},
+    "jurisdiction":         {"label": "Jurisdiction",          "significance": "MEDIUM", "risk_areas": ["jurisdiction", "dispute_litigation"]},
+    "governing_law":        {"label": "Governing Law",         "significance": "MEDIUM", "risk_areas": ["jurisdiction", "regulatory"]},
+    "governing_law_dispute":{"label": "Governing Law and Dispute Resolution","significance": "MEDIUM","risk_areas": ["jurisdiction", "dispute_litigation"]},
+    "warranties":           {"label": "Warranties & Disclaimers","significance": "HIGH",  "risk_areas": ["contractual", "performance"]},
+    "obligations":          {"label": "Obligations",           "significance": "HIGH",   "risk_areas": ["contractual", "performance"]},
+    "penalty":              {"label": "Penalties & Remedies",  "significance": "HIGH",   "risk_areas": ["penalty", "financial"]},
+    "subcontracting":       {"label": "Subcontracting",        "significance": "HIGH",   "risk_areas": ["operational"]},
+    "renewal":              {"label": "Renewal",               "significance": "HIGH",   "risk_areas": ["termination", "contractual"]},
+    "data_protection":      {"label": "Data Protection",       "significance": "HIGH",   "risk_areas": ["data_privacy", "cybersecurity", "compliance"]},
+    "privacy":              {"label": "Privacy",               "significance": "HIGH",   "risk_areas": ["data_privacy", "compliance"]},
+    "employment":           {"label": "Employment Terms",      "significance": "HIGH",   "risk_areas": ["employment", "compliance"]},
     "force_majeure":        {"label": "Force Majeure",         "significance": "MEDIUM", "risk_areas": ["operational", "contractual"]},
-    "non_compete":          {"label": "Non-Compete / Non-Solicitation","significance": "HIGH","risk_areas": ["legal", "operational"]},
+    "non_compete":          {"label": "Non-Compete",           "significance": "HIGH",   "risk_areas": ["employment", "contractual"]},
+    "non_solicitation":     {"label": "Non-Solicitation",      "significance": "HIGH",   "risk_areas": ["employment", "contractual"]},
+    "maintenance":          {"label": "Maintenance & Repairs", "significance": "MEDIUM", "risk_areas": ["property", "operational"]},
+    "access_rights":        {"label": "Access Rights",         "significance": "MEDIUM", "risk_areas": ["property", "operational"]},
     "assignment":           {"label": "Assignment",            "significance": "MEDIUM", "risk_areas": ["contractual"]},
-    "notice":               {"label": "Notice",                "significance": "LOW",    "risk_areas": ["contractual"]},
-    "deliverables":         {"label": "Deliverables",          "significance": "HIGH",   "risk_areas": ["operational", "contractual"]},
-    "acceptance":           {"label": "Acceptance & Corrections","significance": "MEDIUM","risk_areas": ["contractual", "operational"]},
+    "compliance":           {"label": "Compliance",            "significance": "HIGH",   "risk_areas": ["compliance", "regulatory"]},
+    "notice":               {"label": "Notices",               "significance": "LOW",    "risk_areas": ["contractual", "procedural"]},
+    "deliverables":         {"label": "Deliverables",          "significance": "HIGH",   "risk_areas": ["performance", "operational"]},
+    "acceptance":           {"label": "Acceptance & Corrections","significance": "MEDIUM","risk_areas": ["contractual", "performance"]},
     "change_control":       {"label": "Change Control",        "significance": "MEDIUM", "risk_areas": ["operational", "contractual"]},
-    "independent_contractor":{"label": "Independent Contractor","significance": "MEDIUM","risk_areas": ["legal", "compliance"]},
+    "independent_contractor":{"label": "Independent Contractor","significance": "MEDIUM","risk_areas": ["employment", "compliance"]},
     "purpose_scope":        {"label": "Purpose & Scope",       "significance": "HIGH",   "risk_areas": ["contractual"]},
-    "schedule":             {"label": "Project Schedule / Timeline","significance": "HIGH","risk_areas": ["operational"]},
+    "schedule":             {"label": "Project Schedule / Timeline","significance": "HIGH","risk_areas": ["operational", "performance"]},
     "client_responsibilities":{"label": "Client Responsibilities","significance": "MEDIUM","risk_areas": ["contractual"]},
     "entire_agreement":     {"label": "Entire Agreement",      "significance": "LOW",    "risk_areas": ["contractual"]},
     "amendment":            {"label": "Amendment",             "significance": "LOW",    "risk_areas": ["contractual"]},
-    "severability":         {"label": "Severability",          "significance": "LOW",    "risk_areas": ["legal"]},
+    "severability":         {"label": "Severability",          "significance": "LOW",    "risk_areas": ["contractual"]},
     "survival":             {"label": "Survival",              "significance": "LOW",    "risk_areas": ["contractual"]},
-    "audit_rights":         {"label": "Audit Rights",          "significance": "MEDIUM", "risk_areas": ["compliance"]},
-    "insurance":            {"label": "Insurance",             "significance": "MEDIUM", "risk_areas": ["financial"]},
+    "audit_rights":         {"label": "Audit Rights",          "significance": "MEDIUM", "risk_areas": ["compliance", "governance"]},
+    "insurance":            {"label": "Insurance",             "significance": "MEDIUM", "risk_areas": ["financial", "liability"]},
     "exclusivity":          {"label": "Exclusivity",           "significance": "MEDIUM", "risk_areas": ["contractual"]},
     "definition":           {"label": "Definitions",           "significance": "STRUCTURAL","risk_areas": []},
     "preamble":             {"label": "Preamble",              "significance": "INFORMATIONAL","risk_areas": []},
@@ -84,7 +104,7 @@ CLAUSE_TAXONOMY: dict[str, dict] = {
     "parties":              {"label": "Parties & Effective Date","significance": "STRUCTURAL","risk_areas": []},
     "signatures":           {"label": "Execution & Signatures", "significance": "STRUCTURAL","risk_areas": []},
     "assumptions":          {"label": "Project Assumptions & Specifications", "significance": "LOW", "risk_areas": ["operational"]},
-    "representation":       {"label": "Representations",       "significance": "MEDIUM", "risk_areas": ["legal"]},
+    "representation":       {"label": "Representations & Warranties", "significance": "MEDIUM", "risk_areas": ["contractual", "fraud_misrepresentation"]},
     "general_provisions":   {"label": "General Provisions",    "significance": "LOW",    "risk_areas": []},
     "other":                {"label": "Other",                 "significance": "INFORMATIONAL","risk_areas": []},
 }
@@ -97,105 +117,87 @@ CLAUSE_TYPES = list(CLAUSE_TAXONOMY.keys())
 # ─────────────────────────────────────────────────────────────
 
 LEGAL_ANCHOR_DESCRIPTIONS: dict[str, str] = {
-    "payment":               "fees, payment terms, invoice, payment schedule, milestone payment, INR, amount due, payment within days",
-    "confidentiality":       "confidential information, non-disclosure, proprietary data, trade secrets, confidentiality obligations",
-    "intellectual_property": "intellectual property, ownership of work product, copyright, source code ownership, assignment of IP, moral rights",
+    "payment":               "fees, payment terms, compensation, salary, invoice, payment schedule, milestone payment, amount due, payment within days",
+    "rent":                  "monthly rent, lease rent, premises rental, payable by tenant to landlord",
+    "security_deposit":      "security deposit, refundable deposit, advance deposit, deduction from deposit",
+    "refund":                "refund policy, cancellation refund, return of advance fee or deposit",
+    "confidentiality":       "confidential information, proprietary data, trade secrets, confidentiality obligations",
+    "non_disclosure":        "non-disclosure obligation, shall not disclose to third parties, secrecy covenant",
+    "intellectual_property": "intellectual property, copyright, patent, trademark, moral rights, license",
+    "ownership":             "ownership, title vests in, property ownership, work product ownership",
     "liability":             "limitation of liability, maximum liability cap, indirect damages, consequential damages, aggregate liability",
     "indemnity":             "indemnification, hold harmless, defend against third-party claims, indemnified party",
     "termination":           "termination of agreement, notice of termination, right to terminate, material breach, cure period, convenience termination",
-    "dispute_resolution":    "dispute resolution, arbitration, mediation, conciliation, settlement of disputes",
-    "governing_law":         "governing law, applicable law, jurisdiction, courts, legal system, state law",
-    "governing_law_dispute": "governing law and dispute resolution, applicable law, jurisdiction, courts of bangalore, amicable discussions, arbitration, laws of india",
+    "term":                  "term and possession, commencement date, tenancy duration, contract duration, expiry date",
+    "occupancy":             "use and occupancy, permitted use, residential use, occupancy restrictions, private residence",
+    "renewal":               "renewal of term, automatic renewal, extend the agreement, notice prior to expiration",
+    "dispute_resolution":    "dispute resolution, mediation, conciliation, amicable settlement of disputes",
+    "arbitration":           "arbitration clause, sole arbitrator, arbitral tribunal, seat of arbitration, Arbitration and Conciliation Act",
+    "jurisdiction":          "exclusive jurisdiction, competent courts, venue, forum for disputes",
+    "governing_law":         "governing law, applicable law, construed under the laws of India",
+    "governing_law_dispute": "governing law and dispute resolution, applicable law, jurisdiction, arbitration, laws of India",
     "warranties":            "warranties, disclaimers, warranty of fitness, as-is basis, no warranty, merchantability",
-    "data_protection":       "data protection, personal data, GDPR, data security, data breach, privacy obligations",
-    "force_majeure":         "force majeure, act of god, natural disaster, beyond reasonable control, pandemic, unforeseen circumstances",
-    "non_compete":           "non-compete, non-solicitation, restraint of trade, competing business, soliciting employees",
-    "assignment":            "assignment of agreement, transfer of rights, novation, change of control",
-    "notice":                "notice requirements, written notice, notification method, notice period for communication",
-    "deliverables":          "deliverables, work product, software deliverables, project milestones, delivery schedule",
-    "acceptance":            "acceptance testing, acceptance period, correction period, sign-off, client approval",
-    "change_control":        "change control, change request, scope change, variation order, change order procedure",
-    "independent_contractor": "independent contractor, not an employee, no employer-employee relationship, self-employed",
-    "purpose_scope":         "purpose of agreement, scope of services, nature of engagement, services to be provided",
-    "schedule":              "project schedule, timeline, duration, weeks, delivery milestones, completion date",
-    "client_responsibilities": "client responsibilities, client obligations, client shall provide, client shall ensure",
-    "entire_agreement":      "entire agreement, supersedes prior agreements, complete agreement, merger clause",
-    "amendment":             "amendment, modification, change to agreement, written amendment required",
-    "severability":          "severability, invalid provision, unenforceable clause, remaining provisions",
-    "survival":              "survival of provisions, obligations surviving termination, post-termination",
+    "obligations":           "covenants, party shall perform, obligations and duties of the parties",
+    "penalty":               "late fee, liquidated damages, penalty, forfeiture, penal interest, remedies",
+    "data_protection":       "data protection, personal data, data security, security breach notification",
+    "privacy":               "privacy policy, processing of personal information, consent, erasure rights",
+    "employment":            "employment agreement, probation, employee duties, leave, statutory benefits",
+    "force_majeure":         "force majeure, act of god, natural disaster, beyond reasonable control, pandemic",
+    "non_compete":           "non-compete, restraint of trade, competing business",
+    "non_solicitation":      "non-solicitation, not solicit employees or customers",
+    "maintenance":           "maintenance and repairs, structural repairs, upkeep of leased premises",
+    "access_rights":         "right of entry, inspection access, digital system access rights",
+    "assignment":            "assignment of agreement, transfer of rights, novation, change of control, subletting",
+    "compliance":            "statutory compliance, comply with applicable laws and regulations",
+    "notice":                "notice requirements, written notice, notification method, notice period",
+    "deliverables":          "deliverables, work product, software deliverables, project milestones",
+    "acceptance":            "acceptance testing, acceptance period, correction period, sign-off",
+    "change_control":        "change control, change request, scope change, variation order",
+    "independent_contractor": "independent contractor, not an employee, no employer-employee relationship",
+    "purpose_scope":         "purpose of agreement, scope of services, nature of engagement",
+    "schedule":              "project schedule, timeline, duration, delivery milestones, completion date",
+    "client_responsibilities": "client responsibilities, client obligations, client shall provide",
+    "entire_agreement":      "entire agreement, supersedes prior agreements, merger clause",
+    "amendment":             "amendment, modification, written amendment required",
+    "severability":          "severability, invalid provision, unenforceable clause",
+    "survival":              "survival of provisions, obligations surviving termination",
     "audit_rights":          "audit rights, right to audit, inspection of records",
     "insurance":             "insurance coverage, liability insurance, professional indemnity insurance",
-    "exclusivity":           "exclusivity, exclusive right, sole provider, exclusive arrangement",
+    "exclusivity":           "exclusivity, exclusive right, sole provider",
     "definition":            "definitions, defined terms, hereinafter referred to, means and includes",
     "representation":        "representations and warranties, represents that, warrants that",
-    "general_provisions":    "general provisions, miscellaneous, boilerplate, general terms",
+    "general_provisions":    "general provisions, miscellaneous, boilerplate, waiver",
 }
 
 
 def _init_legal_bert():
-    """Lazy initialize Legal-BERT tokenizer, model, and pre-computed anchor embeddings."""
-    global _legal_bert_tokenizer, _legal_bert_model, _legal_bert_anchors, _legal_bert_available
-
-    if _legal_bert_available is False:
-        return False
-    if _legal_bert_model is not None and _legal_bert_anchors is not None:
-        return True
-
+    """Verify that the shared InLegalBERT singleton is ready without loading a second BERT encoder."""
+    global _legal_bert_available
     try:
-        import torch
-        from transformers import AutoTokenizer, AutoModel
+        from app.services.inlegalbert_service import inlegalbert
 
-        logger.info(f"Initializing Legal-BERT model ({LEGAL_BERT_MODEL_NAME})...")
-        tokenizer = AutoTokenizer.from_pretrained(LEGAL_BERT_MODEL_NAME)
-        model = AutoModel.from_pretrained(LEGAL_BERT_MODEL_NAME)
-        model.eval()
-
-        anchors = {}
-        with torch.no_grad():
-            for c_type, desc in LEGAL_ANCHOR_DESCRIPTIONS.items():
-                inputs = tokenizer(desc, return_tensors="pt", truncation=True, max_length=128, padding=True)
-                outputs = model(**inputs)
-                emb = outputs.last_hidden_state.mean(dim=1).squeeze().numpy()
-                norm = np.linalg.norm(emb)
-                anchors[c_type] = emb / (norm + 1e-10)
-
-        _legal_bert_tokenizer = tokenizer
-        _legal_bert_model     = model
-        _legal_bert_anchors   = anchors
-        _legal_bert_available = True
-        logger.info("Legal-BERT initialization complete. All anchor embeddings cached.")
-        return True
-
+        if not inlegalbert.config.INLEGALBERT_ENABLED:
+            _legal_bert_available = False
+            return False
+        ready = inlegalbert.initialize()
+        _legal_bert_available = bool(ready)
+        return _legal_bert_available
     except Exception as e:
-        logger.info(f"Legal-BERT initialization deferred/unavailable ({e}). Running on rule-engine fallback.")
+        logger.info(f"InLegalBERT anchor scoring unavailable ({e}). Running on rule-engine fallback.")
         _legal_bert_available = False
         return False
 
 
 def _get_legal_bert_scores(text: str) -> dict[str, float]:
-    """Compute cosine similarity scores between text and canonical clause anchors using Legal-BERT."""
+    """Compute cosine similarity scores between text and clause anchors using the shared InLegalBERT singleton."""
     if not _init_legal_bert():
         return {}
-
     try:
-        import torch
+        from app.services.inlegalbert_service import inlegalbert
 
-        inputs = _legal_bert_tokenizer(text[:512], return_tensors="pt", truncation=True, max_length=256, padding=True)
-        with torch.no_grad():
-            outputs = _legal_bert_model(**inputs)
-            emb = outputs.last_hidden_state.mean(dim=1).squeeze().numpy()
-            norm = np.linalg.norm(emb)
-            vec = emb / (norm + 1e-10)
-
-        scores = {}
-        for c_type, anchor_vec in _legal_bert_anchors.items():
-            sim = float(np.dot(vec, anchor_vec))
-            scores[c_type] = round(max(0.0, (sim + 1.0) / 2.0), 3)
-
-        return scores
-
+        return inlegalbert.semantic_anchor_scores(text)
     except Exception as e:
-        logger.warning(f"Legal-BERT inference failed on text snippet: {e}")
+        logger.warning(f"InLegalBERT anchor inference failed on text snippet: {e}")
         return {}
 
 
@@ -240,16 +242,17 @@ _KEYWORD_RULES: dict[str, list[tuple[str, float]]] = {
         ("assign.*ip", 3.0), ("moral rights", 2.5), ("assignment of rights", 3.0),
     ],
     "governing_law": [
-        ("governing law", 3.5), ("governed by", 3.5), ("jurisdiction", 3.0),
-        ("courts of", 3.0), ("applicable law", 3.0), ("laws of india", 3.0),
+        ("governing law", 3.5), ("governed by", 3.5), ("choice of law", 3.0),
+        ("laws applicable in", 3.0), ("laws of india", 3.0),
     ],
     "governing_law_dispute": [
-        ("governing law and dispute resolution", 4.0), ("governed by", 3.5), ("jurisdiction", 3.0),
-        ("courts of bangalore", 3.5), ("dispute resolution", 3.5), ("amicable", 3.0), ("laws of india", 3.0),
+        ("governing law and dispute resolution", 4.0), ("disputes and governing law", 4.0),
+        ("governed by", 3.5), ("amicable", 3.0), ("laws of india", 3.0),
     ],
     "dispute_resolution": [
         ("arbitration", 3.5), ("dispute resolution", 4.0), ("mediation", 3.0),
-        ("conciliation", 2.5), ("settle.*dispute", 2.5), ("amicable resolution", 2.5),
+        ("conciliation", 2.5), ("resolve a dispute", 3.5), ("resolve.*dispute", 3.0),
+        ("direct discussion", 3.0), ("amicable resolution", 2.5),
     ],
     "warranties": [
         ("warrants that", 3.0), ("warranty", 3.0), ("as-is", 3.0), ("no warranty", 3.5),
@@ -270,7 +273,8 @@ _KEYWORD_RULES: dict[str, list[tuple[str, float]]] = {
         ("not to solicit", 3.0), ("competing business", 2.5),
     ],
     "assignment": [
-        ("assignment", 3.0), ("assign.*agreement", 3.0), ("transfer.*rights", 2.5),
+        ("assign.*agreement", 3.5), ("sublet", 3.5), ("sublease", 3.5),
+        ("transfer.*(?:rights|shares|interests|title|obligations)", 3.0),
         ("novation", 3.0), ("change of control", 2.5),
     ],
     "notice": [
@@ -333,6 +337,73 @@ _KEYWORD_RULES: dict[str, list[tuple[str, float]]] = {
         ("general provisions", 4.0), ("miscellaneous", 3.5), ("counterpart", 2.5),
         ("waiver.*right", 2.0), ("no waiver", 2.5),
     ],
+    "rent": [
+        ("monthly rent", 4.0), ("lease rent", 3.5), ("rent is", 3.5), ("payment of rent", 3.5), ("payable by tenant", 3.5), ("rent escalation", 3.5),
+    ],
+    "term": [
+        ("term and possession", 4.0), ("tenancy shall commence", 4.0), ("continue for.*months", 3.5),
+        ("vacant possession", 3.0), ("commence on", 2.5), ("extension or renewal", 3.0),
+    ],
+    "occupancy": [
+        ("use and occupancy", 4.0), ("private residence", 3.5), ("unlawful purpose", 3.0),
+        ("society rules", 3.0), ("paying guests", 3.0),
+    ],
+    "parties": [
+        ("parties and property", 4.0), ("residing at", 3.0), ("between the following parties", 3.5),
+    ],
+    "security_deposit": [
+        ("security deposit", 4.0), ("refundable deposit", 3.5), ("interest-free.*deposit", 3.5), ("deposit.*refund", 3.0),
+    ],
+    "refund": [
+        ("refund", 3.5), ("cancellation.*fee", 3.0), ("return of.*deposit", 3.0), ("pro-rata refund", 3.5),
+    ],
+    "non_disclosure": [
+        ("non-disclosure", 4.0), ("shall not disclose", 3.5), ("without prior written consent.*disclose", 3.0),
+    ],
+    "ownership": [
+        ("ownership", 3.5), ("vests in", 3.5), ("sole owner", 3.0), ("title to", 3.0),
+    ],
+    "privacy": [
+        ("privacy policy", 4.0), ("personal information", 3.5), ("cookie", 2.5), ("data subject", 3.0),
+    ],
+    "employment": [
+        ("probation", 3.0), ("job duties", 3.0), ("annual leave", 3.0), ("employee", 2.0), ("employer", 2.0),
+    ],
+    "non_solicitation": [
+        ("non-solicitation", 4.0), ("not solicit", 3.5), ("solicit.*employee", 3.0), ("solicit.*client", 3.0),
+    ],
+    "arbitration": [
+        ("arbitrat", 3.5), ("sole arbitrator", 4.0), ("arbitral tribunal", 4.0), ("seat of arbitration", 3.5),
+    ],
+    "jurisdiction": [
+        ("exclusive jurisdiction", 4.0), ("competent courts", 3.5), ("courts of", 3.0), ("venue", 2.5),
+    ],
+    "obligations": [
+        ("obligations", 3.5), ("covenants", 3.0), ("duties of", 3.0), ("undertakes to", 2.5),
+    ],
+    "penalty": [
+        ("late fee", 3.5), ("penalt", 3.5), ("liquidated damages", 4.0), ("forfeit", 3.0), ("interest at.*per", 2.5),
+    ],
+    "maintenance": [
+        ("maintenance", 3.5), ("repairs", 3.5), ("structural repairs", 3.5), ("upkeep", 2.5),
+    ],
+    "access_rights": [
+        ("alterations and access", 4.0), ("right of entry", 3.5), ("inspect the premises", 3.5),
+        ("may enter for inspection", 4.0), ("structural changes", 3.5), ("access rights", 3.5),
+        ("hours' prior notice", 3.5), ("immediate entry", 3.0),
+    ],
+    "compliance": [
+        ("statutory compliance", 4.0), ("regulatory compliance", 3.5), ("comply with.*regulations", 3.5),
+    ],
+    "renewal": [
+        ("automatic.*renew", 4.0), ("renew.*term", 3.5), ("extend.*term", 3.0), ("option to renew", 3.5),
+    ],
+    "audit_rights": [
+        ("audit rights", 4.0), ("right to audit", 3.5), ("inspect.*books", 3.5),
+    ],
+    "insurance": [
+        ("insurance", 3.5), ("indemnity insurance", 3.5), ("policy limit", 3.0),
+    ],
 }
 
 # ─── Heading Hints (expanded) ───
@@ -341,6 +412,8 @@ _KEYWORD_RULES: dict[str, list[tuple[str, float]]] = {
 
 _HEADING_HINTS: dict[str, str] = {
     # Payment
+    "rent, due date and payment": "rent",
+    "rent and payment": "rent",
     "fees and payment": "payment",
     "fees": "payment",
     "payment terms": "payment",
@@ -348,10 +421,22 @@ _HEADING_HINTS: dict[str, str] = {
     "compensation": "payment",
     "salary": "payment",
     "remuneration": "payment",
-    # Termination
+    # Term & Termination
+    "term and possession": "term",
+    "term and duration": "term",
+    "lease term": "term",
+    "termination and handover": "termination",
     "termination": "termination",
     "term and termination": "termination",
     "cancellation": "termination",
+    # Occupancy & Property
+    "use and occupancy": "occupancy",
+    "occupancy": "occupancy",
+    "permitted use": "occupancy",
+    "alterations and access": "access_rights",
+    "access and inspection": "access_rights",
+    "right of entry": "access_rights",
+    "damage, loss and insurance": "insurance",
     # Liability
     "limitation of liability": "liability",
     "liability": "liability",
@@ -369,6 +454,8 @@ _HEADING_HINTS: dict[str, str] = {
     "work product": "intellectual_property",
     "ip ownership": "intellectual_property",
     # Governing Law & Dispute Resolution
+    "disputes and governing law": "dispute_resolution",
+    "dispute resolution and governing law": "dispute_resolution",
     "governing law and dispute resolution": "governing_law_dispute",
     "governing law": "governing_law",
     "applicable law": "governing_law",
@@ -385,6 +472,9 @@ _HEADING_HINTS: dict[str, str] = {
     "warranty": "warranties",
     # Data Protection
     "data protection": "data_protection",
+    "data handling": "data_protection",
+    "subcontracting": "subcontracting",
+    "renewal": "renewal",
     "data protection and security": "data_protection",
     "data security": "data_protection",
     "privacy": "data_protection",
@@ -451,6 +541,8 @@ _HEADING_HINTS: dict[str, str] = {
     "definitions": "definition",
     "interpretation": "definition",
     # Parties
+    "parties and property": "parties",
+    "parties and premises": "parties",
     "parties and effective date": "parties",
     "parties": "parties",
     "recitals": "parties",
@@ -462,16 +554,33 @@ _HEADING_HINTS: dict[str, str] = {
     "execution": "signatures",
     "in witness whereof": "signatures",
     # Assumptions
-    "sample project assumptions": "assumptions",
     "project assumptions": "assumptions",
     "assumptions": "assumptions",
     # Representation
     "representations": "representation",
     "representations and warranties": "representation",
     # General
+    "general terms": "general_provisions",
     "general provisions": "general_provisions",
     "general": "general_provisions",
     "miscellaneous": "general_provisions",
+    "rent": "rent",
+    "rent and deposit": "rent",
+    "security deposit": "security_deposit",
+    "refund": "refund",
+    "refund and cancellation": "refund",
+    "ownership": "ownership",
+    "arbitration": "arbitration",
+    "obligations": "obligations",
+    "penalties": "penalty",
+    "penalties and remedies": "penalty",
+    "utilities, maintenance and repairs": "maintenance",
+    "maintenance": "maintenance",
+    "maintenance and repairs": "maintenance",
+    "access rights": "access_rights",
+    "compliance": "compliance",
+    "audit rights": "audit_rights",
+    "insurance": "insurance",
 }
 
 # ─── Clause types that CANNOT be assigned based on body keywords alone
@@ -488,7 +597,7 @@ _HEADING_REQUIRED_TYPES = {
 }
 
 
-def _get_rule_scores(text: str, section_title: Optional[str]) -> tuple[dict[str, float], list[str]]:
+def _get_rule_scores(text: str, section_title: Optional[str]) -> tuple[dict[str, float], list[str], str | None]:
     """
     Compute keyword + heading rule scores.
 
@@ -538,6 +647,16 @@ def _get_rule_scores(text: str, section_title: Optional[str]) -> tuple[dict[str,
             elif c_type != heading_confirmed_type:
                 scores[c_type] = max(scores.get(c_type, 0.0), norm_score)
 
+    # A translated keyword alone is insufficient. Use operative language or
+    # multiple distinct terms in the same original passage.
+    operative = re.search(r"करना होगा|देनी होगी|रखने होंगे|नहीं|रहेगा|रहेगी|बिना|अनिवार्य|કરવાની રહેશે|રહેશે|પડશે|નહીં|વિના|પહેલાં", text)
+    for kind, terms in legal_terminology()["clauses"].items():
+        if kind not in CLAUSE_TYPES:
+            continue
+        matched = [term for term in terms if term in text and not any(term in other and other in text for other in terms if other != term)]
+        if matched and (operative or len(matched) >= 2):
+            scores[kind] = max(scores.get(kind, 0), min(0.86, 0.72 + 0.05 * len(matched)))
+            matched_all.extend(matched)
     return scores, matched_all, heading_confirmed_type
 
 
@@ -545,52 +664,86 @@ def _get_rule_scores(text: str, section_title: Optional[str]) -> tuple[dict[str,
 # Section-Level Aggregation
 # ─────────────────────────────────────────────────────────────
 
+def _parent_section_id(section: Optional[str]) -> Optional[str]:
+    if not section:
+        return None
+    sec = str(section).strip()
+    if re.fullmatch(r"\d+(?:\.\d+)+\([a-zivx\d]+\)", sec, re.I):
+        return sec[:sec.rfind("(")]
+    if re.fullmatch(r"\d+\([a-zivx\d]+\)", sec, re.I):
+        return sec[:sec.rfind("(")]
+    if re.fullmatch(r"\d+(?:\.\d+)+", sec):
+        return sec.rsplit(".", 1)[0]
+    return None
+
+
 def _group_chunks_by_section(chunks: list) -> list[dict]:
     """
-    Group consecutive chunks belonging to the same section into section groups.
-    Each group carries the combined text, the dominant section heading, and the
-    first page number of the group.
-
-    Returns list of dicts with:
-      - section, section_title, page, combined_text, chunk_indices, chunk_start, chunk_end
+    Group consecutive chunks belonging to the same section into section groups
+    while preserving canonical original Unicode character offsets [start, end).
     """
     if not chunks:
         return []
 
     groups: list[dict] = []
     current_group: Optional[dict] = None
+    cursor = 0
 
     for chunk in chunks:
-        text    = chunk.text if hasattr(chunk, "text") else chunk["text"]
-        page    = chunk.page if hasattr(chunk, "page") else chunk["page"]
-        section = getattr(chunk, "section", None) if hasattr(chunk, "section") else chunk.get("section")
-        stitle  = getattr(chunk, "section_title", None) if hasattr(chunk, "section_title") else chunk.get("section_title")
-        c_idx   = chunk.chunk_index if hasattr(chunk, "chunk_index") else chunk["chunk_index"]
+        def _field(name: str, default=None):
+            return chunk.get(name, default) if isinstance(chunk, dict) else getattr(chunk, name, default)
 
-        # Determine group key — prefer section number, fall back to title
+        text = _field("text", "")
+        page = _field("page", 1)
+        section = _field("section")
+        stitle = _field("section_title")
+        c_idx = _field("chunk_index", 0)
+        src_idx = _field("source_chunk_index")
+        if src_idx is None:
+            src_idx = c_idx
+        orig_s = _field("original_start_offset")
+        orig_e = _field("original_end_offset")
+        offset_exact = bool(_field("offset_exact", True) and not _field("offset_uncertain", False))
+
+        chunk_start = cursor
+        chunk_end = cursor + len(text)
+        cursor = chunk_end + 2
+
+        eff_orig_s = int(orig_s) if orig_s is not None and int(orig_e or 0) > int(orig_s) else chunk_start
+        eff_orig_e = int(orig_e) if orig_e is not None and int(orig_e) > int(orig_s or 0) else chunk_end
+
         group_key = section or stitle or "__no_section__"
 
         if current_group is None or current_group["group_key"] != group_key:
-            # Start a new group
             if current_group is not None:
                 groups.append(current_group)
 
             current_group = {
-                "group_key":     group_key,
-                "section":       section,
+                "group_key": group_key,
+                "section": section,
                 "section_title": stitle,
-                "page":          page,
+                "page": page,
                 "combined_text": text,
-                "chunk_start":   c_idx,
-                "chunk_end":     c_idx,
-                "chunk_count":   1,
+                "chunk_start": c_idx,
+                "chunk_end": c_idx,
+                "char_start": eff_orig_s,
+                "char_end": eff_orig_e,
+                "clean_char_start": chunk_start,
+                "clean_char_end": chunk_end,
+                "source_chunk_indices": [int(src_idx)],
+                "offset_exact": offset_exact,
+                "chunk_count": 1,
             }
         else:
-            # Extend current group
             current_group["combined_text"] += "\n\n" + text
             current_group["chunk_end"] = c_idx
+            current_group["char_start"] = min(current_group["char_start"], eff_orig_s)
+            current_group["char_end"] = max(current_group["char_end"], eff_orig_e)
+            current_group["clean_char_end"] = chunk_end
+            if int(src_idx) not in current_group["source_chunk_indices"]:
+                current_group["source_chunk_indices"].append(int(src_idx))
+            current_group["offset_exact"] &= offset_exact
             current_group["chunk_count"] += 1
-            # Update section title if current chunk has one and group doesn't
             if not current_group["section_title"] and stitle:
                 current_group["section_title"] = stitle
             if not current_group["section"] and section:
@@ -609,9 +762,9 @@ def _group_chunks_by_section(chunks: list) -> list[dict]:
 @dataclass
 class Clause:
     clause_id:              str
-    clause_type:            str           # canonical type key
+    clause_type:            str           # primary canonical type key
     clause_name:            str           # human-readable label
-    clause_category:        str           # same as clause_type for taxonomy lookup
+    clause_category:        str           # primary category key
     text:                   str
     page:                   int
     section:                Optional[str]
@@ -628,6 +781,19 @@ class Clause:
     associated_risks:       list[str] = field(default_factory=list)
     summary:                str = ""
     section_type:           str = "SUBSTANTIVE"
+    segment_type:           str = "OPERATIVE_CLAUSE"
+    original_heading:       Optional[str] = None
+    parent_section_id:      Optional[str] = None
+    labels:                 list[str] = field(default_factory=list)
+    document_family:        str = "contractual"
+    char_start:             int = 0
+    char_end:               int = 0
+    evidence_status:        str = "VERIFIED_EXACT"
+    related_entities:       list[str] = field(default_factory=list)
+    related_dates:          list[str] = field(default_factory=list)
+    related_amounts:        list[str] = field(default_factory=list)
+    related_obligations:    list[str] = field(default_factory=list)
+    related_risk_ids:       list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -683,6 +849,13 @@ def extract_clauses(
     ner_entities: list | None = None,
     language_code: str = "en",
     use_legal_bert: bool = True,
+    category_id: str | None = None,
+    *,
+    document_family: str = "contractual",
+    clause_candidates: list[dict] | None = None,
+    precomputed_anchor_scores: dict[int | str, dict[str, float]] | None = None,
+    ner_dates: list | None = None,
+    ner_finances: list | None = None,
 ) -> ClauseResult:
     """
     Extract and classify legal clauses from document chunks.
@@ -695,17 +868,27 @@ def extract_clauses(
     - Each clause gets a unique ID, human-readable label, and status
     """
     logger.info(f"Clause classification v2 starting: doc={document_id} | chunks={len(chunks)}")
+    category_config = load_categories().get(category_id or "", {})
+    category_taxonomy = category_config.get("clause_taxonomy", {})
 
     if not chunks:
         return ClauseResult(document_id=document_id)
 
-    # Entity linkage strings
+    # Entity, date & amount linkage strings
     entity_texts: list[str] = []
     if ner_entities:
         for e in ner_entities:
             t = e.text if hasattr(e, "text") else e.get("text", "")
             if t:
                 entity_texts.append(t)
+    date_values = [
+        (d.value if hasattr(d, "value") else d.get("value") or d.get("original_text", ""))
+        for d in (ner_dates or [])
+    ]
+    amount_values = [
+        (f.original_text if hasattr(f, "original_text") else f.get("original_text", ""))
+        for f in (ner_finances or [])
+    ]
 
     # ── Step 1: Group chunks by section ──────────────────────────────
     section_groups = _group_chunks_by_section(chunks)
@@ -713,72 +896,179 @@ def extract_clauses(
 
     clauses: list[Clause] = []
 
-    for group in section_groups:
+    for group_idx, group in enumerate(section_groups):
         text       = group["combined_text"]
         page       = group["page"]
         section    = group["section"]
         stitle     = group["section_title"]
         c_start    = group["chunk_start"]
         c_end      = group["chunk_end"]
+        g_char_start = int(group.get("char_start", 0))
+        g_char_end   = int(group.get("char_end", len(text)))
 
         # Skip groups that are too short to be meaningful clauses
-        if len(text.split()) < 10:
+        indic = bool(re.search(r"[\u0900-\u097f\u0a80-\u0aff]", text))
+        if len(text.split()) < (3 if indic else 5):
             continue
 
-        # ── Step 2: Rule-based scoring with heading priority ──────────
+        # ── Step 2: Rule-based + Neighboring Context scoring ──────────
         rule_scores, matched_kws, heading_confirmed_type = _get_rule_scores(text, stitle)
 
-        # ── Step 3: Legal-BERT scoring (on first 1024 chars of group) ──
-        bert_scores = _get_legal_bert_scores(text[:1024]) if use_legal_bert else {}
+        # Neighboring & cross-reference context boost
+        neighbor_text = " ".join(
+            section_groups[i]["combined_text"][:260]
+            for i in (group_idx - 1, group_idx + 1)
+            if 0 <= i < len(section_groups)
+        ).lower()
+        if re.search(r"\bsubject to (?:section|clause)\b", text, re.I) and "confidential" in neighbor_text:
+            rule_scores["confidentiality"] = max(rule_scores.get("confidentiality", 0.0), 0.56)
 
-        # ── Step 4: Ensemble scoring ──────────────────────────────────
+        # Category taxonomy entries are config-driven with word-boundary checks;
+        # specific section-heading hints remain authoritative when already matched.
+        configured_heading_type = None
+        lower_title = str(stitle or "").casefold()
+        lower_text = text.casefold()
+        for configured_type, anchors in category_taxonomy.items():
+            anchor_hits = [
+                anchor for anchor in anchors
+                if re.search(r"(?<![a-z0-9])" + re.escape(str(anchor).casefold()) + r"(?![a-z0-9])", lower_text)
+            ]
+            heading_hits = [
+                anchor for anchor in anchors
+                if re.search(r"(?<![a-z0-9])" + re.escape(str(anchor).casefold()) + r"(?![a-z0-9])", lower_title)
+            ]
+            if anchor_hits:
+                rule_scores[configured_type] = max(
+                    rule_scores.get(configured_type, 0.0),
+                    min(0.88, 0.42 + 0.14 * len(set(anchor_hits))),
+                )
+                matched_kws.extend(anchor_hits)
+            if heading_hits and configured_heading_type is None and heading_confirmed_type is None:
+                configured_heading_type = configured_type
+                rule_scores[configured_type] = max(rule_scores.get(configured_type, 0.0), 0.92)
+                matched_kws.extend(f"heading:{anchor}" for anchor in heading_hits)
+        if configured_heading_type and not heading_confirmed_type:
+            heading_confirmed_type = configured_heading_type
+
+        # ── Step 3: Reuse single-pass InLegalBERT results + exact candidate span matching ─
+        group_src_set = set(group.get("source_chunk_indices") or [])
+        bert_scores: dict[str, float] = {}
+        if use_legal_bert and not indic:
+            if precomputed_anchor_scores:
+                matched_maps = [
+                    precomputed_anchor_scores.get(idx) or precomputed_anchor_scores.get(str(idx))
+                    for idx in group.get("source_chunk_indices") or []
+                ]
+                matched_maps = [m for m in matched_maps if isinstance(m, dict) and m]
+                if matched_maps:
+                    all_labels_pre = {lbl for m in matched_maps for lbl in m}
+                    bert_scores = {
+                        lbl: round(sum(float(m.get(lbl, 0.0)) for m in matched_maps) / len(matched_maps), 3)
+                        for lbl in all_labels_pre
+                    }
+            elif precomputed_anchor_scores is None:
+                bert_scores = _get_legal_bert_scores(text)
+
+        head_labels = {
+            cand["label"]
+            for cand in (clause_candidates or [])
+            if cand.get("validation_status") == "candidate"
+            and (
+                (cand.get("passage_index") is not None and int(cand["passage_index"]) in group_src_set)
+                or (
+                    int(cand.get("char_end", -1)) > g_char_start
+                    and int(cand.get("char_start", -1)) < g_char_end + 4
+                )
+            )
+        }
+
+        # ── Step 4: Multi-Label Ensemble Scoring ──────────────────────
         final_scores: dict[str, float] = {}
-        all_types = set(rule_scores.keys()).union(set(bert_scores.keys()))
+        all_types = set(rule_scores.keys()).union(set(bert_scores.keys())).union(head_labels)
 
         method_used = "rules"
         for c_type in all_types:
             r_s = rule_scores.get(c_type, 0.0)
             b_s = bert_scores.get(c_type, 0.0)
+            h_bonus = 0.15 if c_type in head_labels and r_s > 0 else 0.0
 
             if r_s > 0 and b_s > 0:
-                # Give rule-based a slight edge when heading is confirmed
-                rule_weight = 0.65 if (heading_confirmed_type and c_type == heading_confirmed_type) else 0.50
-                final_scores[c_type] = round((rule_weight * r_s) + ((1 - rule_weight) * b_s), 3)
-                method_used = "legal_bert+rules_ensemble"
-            elif b_s > 0.70:
-                final_scores[c_type] = round(b_s, 3)
-                method_used = "legal_bert"
+                rule_weight = 0.65 if (heading_confirmed_type and c_type == heading_confirmed_type) else 0.60
+                final_scores[c_type] = min(0.99, round((rule_weight * r_s) + ((1 - rule_weight) * b_s) + h_bonus, 3))
+                method_used = "inlegalbert+rules_ensemble"
+            elif c_type in head_labels and document_family == "contractual":
+                final_scores[c_type] = 0.68
+                method_used = "inlegalbert_head"
+            elif not rule_scores and not head_labels and b_s > 0.80 and document_family == "contractual":
+                # Soft base encoder similarity never acts as a high-confidence head prediction
+                # and never overrides or injects labels when rules/heads already matched.
+                final_scores[c_type] = round(min(0.72, b_s * 0.85), 3)
+                method_used = "inlegalbert_anchor"
             elif r_s > 0:
-                final_scores[c_type] = round(r_s, 3)
+                final_scores[c_type] = min(0.99, round(r_s + h_bonus, 3))
 
-        # ── Step 5: Context verification ──────────────────────────────
-        # If heading confirmed a type, enforce it unless scores are very low
+        # ── Step 5: Primary Type & True Multi-Label List ──────────────
         if heading_confirmed_type and heading_confirmed_type in final_scores:
             best_type = heading_confirmed_type
             best_conf = final_scores[heading_confirmed_type]
         elif heading_confirmed_type:
-            # Heading confirmed but keyword/BERT scored it very low — still trust heading
             best_type = heading_confirmed_type
-            best_conf = 0.75
+            best_conf = 0.78
+            final_scores[best_type] = best_conf
         elif final_scores:
             best_type = max(final_scores, key=final_scores.get)
             best_conf = final_scores[best_type]
 
-            # Reject heading-required types that weren't confirmed by heading
             if best_type in _HEADING_REQUIRED_TYPES and best_conf < 0.75:
                 best_type = "other"
-                best_conf = 0.40
+                best_conf = 0.45
         else:
             best_type = "other"
-            best_conf = 0.40
+            best_conf = 0.45
 
-        # Specific structural & schedule overrides
+        # Retain only rule-corroborated or trained-head secondary labels; never inject uncorroborated base MLM labels
+        multi_labels: list[str] = [best_type]
+        for lbl, _score in sorted(final_scores.items(), key=lambda kv: (-kv[1], kv[0])):
+            if lbl == best_type or lbl in {"other", "preamble"}:
+                continue
+            r_val = rule_scores.get(lbl, 0.0)
+            if r_val >= (0.62 if heading_confirmed_type else 0.50) or lbl in head_labels:
+                multi_labels.append(lbl)
+        # Expand closely paired concepts only when supported by explicit rule evidence or a validated task head.
+        # Base MLM anchor similarity alone must never inject uncorroborated secondary labels.
+        if (
+            method_used != "inlegalbert_anchor"
+            and "non_disclosure" in multi_labels
+            and "confidentiality" not in multi_labels
+            and (rule_scores.get("confidentiality", 0.0) > 0 or "confidentiality" in head_labels)
+        ):
+            multi_labels.append("confidentiality")
+        if (
+            method_used != "inlegalbert_anchor"
+            and "arbitration" in multi_labels
+            and "dispute_resolution" not in multi_labels
+            and (rule_scores.get("dispute_resolution", 0.0) > 0 or "dispute_resolution" in head_labels)
+        ):
+            multi_labels.append("dispute_resolution")
+        if (
+            method_used != "inlegalbert_anchor"
+            and "jurisdiction" in multi_labels
+            and "governing_law" not in multi_labels
+            and "governing law" in lower_text
+            and (rule_scores.get("governing_law", 0.0) > 0 or "governing_law" in head_labels)
+        ):
+            multi_labels.append("governing_law")
+        multi_labels = list(dict.fromkeys(multi_labels))[:8]
+
+        # Specific structural & schedule overrides (generic, zero hardcoded sample fixture names)
         is_preamble = (str(section or "").upper() == "PREAMBLE") or (stitle and "preamble" in stitle.lower())
-        is_schedule = bool(section and (str(section).upper().startswith("SCHEDULE") or str(section).upper().startswith("APPENDIX")))
+        is_schedule = bool(section and re.match(r"^(?:SCHEDULE|ANNEX(?:URE)?|APPENDIX|EXHIBIT)\b", str(section).upper()))
 
         if is_preamble:
             best_type = "preamble"
             best_conf = 1.0
+            multi_labels = [l for l in multi_labels if l != best_type]
+            multi_labels.insert(0, "preamble")
             status = "CONFIRMED"
             clause_name = "Preamble"
             legal_significance = "INFORMATIONAL"
@@ -787,67 +1077,94 @@ def extract_clauses(
         elif is_schedule:
             best_type = "schedule_doc"
             best_conf = 0.95
+            multi_labels = ["schedule_doc", *(l for l in multi_labels if l not in {"schedule_doc", "other"})][:6]
             status = "CONFIRMED"
-            sec_upper = str(section or "").upper()
-            st_upper = str(stitle or "").upper()
-            if "SCHEDULE A" in sec_upper or "SCHEDULE A" in st_upper:
-                clause_name = "Schedule A — Milestones and Payment Plan"
-                stitle = "SCHEDULE A — MILESTONES AND PAYMENT PLAN"
-            elif "SCHEDULE B" in sec_upper or "SCHEDULE B" in st_upper:
-                clause_name = "Schedule B — Sample Project Assumptions"
-                stitle = "SCHEDULE B — SAMPLE PROJECT ASSUMPTIONS"
-            elif "APPENDIX" in sec_upper or "APPENDIX" in st_upper:
-                clean_st = stitle.lstrip('–- ').strip() if stitle else ""
-                clause_name = f"{section} — {clean_st}" if clean_st else f"Appendix {section}"
+            sec_str = str(section or "").strip()
+            clean_st = stitle.lstrip("— -–:").strip() if stitle else ""
+            if clean_st and sec_str.lower() in clean_st.lower():
+                clause_name = clean_st
+            elif clean_st:
+                clause_name = f"{sec_str} — {clean_st}"
             else:
-                clause_name = f"Schedule {section}"
+                clause_name = sec_str or "Schedule / Annexure"
             legal_significance = "INFORMATIONAL"
             associated_risks = []
             sec_type = "SCHEDULE"
         else:
-            # ── Step 6: Determine classification status ───────────────────
             heading_confirmed = (best_type == heading_confirmed_type) and (heading_confirmed_type is not None)
             status = _confidence_to_status(best_conf, heading_confirmed)
 
-            # ── Step 7: Get taxonomy info ─────────────────────────────────
-            taxonomy_entry = CLAUSE_TAXONOMY.get(best_type, CLAUSE_TAXONOMY["other"])
-            clause_name        = taxonomy_entry["label"]
+            taxonomy_entry = CLAUSE_TAXONOMY.get(best_type, {
+                "label": best_type.replace("_", " ").title(),
+                "significance": "MEDIUM",
+                "risk_areas": ["category_specific"],
+            })
+            raw_heading = str(stitle or "").strip()
+            cleaned_heading = re.sub(r"^\s*\d+(?:\.\d+)*[.)]?\s*", "", raw_heading).strip(" —–-:")
+            if (
+                cleaned_heading
+                and not raw_heading.lower().startswith("document header")
+                and len(cleaned_heading) <= 85
+                and len(cleaned_heading.split()) <= 10
+                and not re.search(r"[.;!?]$", cleaned_heading)
+                and "@" not in cleaned_heading
+                and not re.search(r"\b(?:shall|must|may|agrees to)\b", cleaned_heading, re.I)
+            ):
+                clause_name = cleaned_heading.title() if cleaned_heading.isupper() else cleaned_heading
+            else:
+                clause_name = taxonomy_entry["label"]
             legal_significance = taxonomy_entry["significance"]
-            associated_risks   = taxonomy_entry["risk_areas"]
+            associated_risks   = list(dict.fromkeys(
+                area
+                for lbl in multi_labels
+                for area in CLAUSE_TAXONOMY.get(lbl, {}).get("risk_areas", [])
+            )) or list(taxonomy_entry["risk_areas"])
 
-            # Section 1 and Section 18 must remain structural
-            if best_type in ("parties", "signatures", "definition") or legal_significance == "STRUCTURAL" or str(section) in ("1", "18"):
+            if best_type in ("parties", "signatures", "definition") or legal_significance == "STRUCTURAL":
                 sec_type = "STRUCTURAL"
             else:
                 sec_type = "SUBSTANTIVE"
 
-        # ── Step 8: Linked entities ───────────────────────────────────
-        linked = [e for e in entity_texts if e.lower() in text.lower()][:8]
+        # ── Step 8: Linked entities, dates, amounts ────────────────────
+        linked_entities = [e for e in entity_texts if e.lower() in lower_text][:10]
+        linked_dates = [d for d in date_values if d and d.lower() in lower_text][:8]
+        linked_amounts = [a for a in amount_values if a and a.lower() in lower_text][:8]
 
-        # ── Step 9: Generate summary ──────────────────────────────────
         summary = _generate_clause_summary(best_type, text, stitle)
+        stable_id = hashlib.sha256(f"{document_id}:{group_idx}:{section or ''}:{g_char_start}".encode()).hexdigest()[:16]
 
         clauses.append(Clause(
-            clause_id=str(uuid.uuid4()),
+            clause_id=f"{document_id}:cl:{stable_id}",
             clause_type=best_type,
             clause_name=clause_name,
             clause_category=best_type,
-            text=text[:3000],  # Allow more text since we're group-level
+            text=text[:8000],
             page=page,
             section=section,
             section_title=stitle,
+            original_heading=stitle,
+            parent_section_id=_parent_section_id(section),
+            labels=multi_labels,
+            document_family=document_family,
+            char_start=g_char_start,
+            char_end=g_char_end,
+            evidence_status="VERIFIED_EXACT" if (text.strip() and group.get("offset_exact", True)) else "NEEDS_REVIEW",
             confidence=best_conf,
             classification_status=status,
             start_chunk_index=c_start,
             end_chunk_index=c_end,
             word_count=len(text.split()),
-            matched_keywords=list(set(matched_kws))[:10],
-            entities_in_clause=linked,
+            matched_keywords=list(dict.fromkeys(matched_kws))[:12],
+            entities_in_clause=linked_entities,
+            related_entities=linked_entities,
+            related_dates=linked_dates,
+            related_amounts=linked_amounts,
             detection_method=method_used,
             legal_significance=legal_significance,
             associated_risks=list(associated_risks),
             summary=summary,
             section_type=sec_type,
+            segment_type=classify_segment(section, stitle, text),
         ))
 
     # Build by_type counts
@@ -875,8 +1192,15 @@ def extract_clauses(
             "by_type":          by_type,
             "confirmed_count":  confirmed_count,
             "probable_count":   probable_count,
-            "legal_bert_active": _legal_bert_available is True,
+            "legal_bert_active": bool(precomputed_anchor_scores) or (_legal_bert_available is True),
+            "inlegalbert_active": bool(precomputed_anchor_scores) or (_legal_bert_available is True),
+            "precomputed_inlegalbert_reused": bool(precomputed_anchor_scores),
             "section_groups":   len(section_groups),
+            "numbered_section_count": len({
+                str(group["section"])
+                for group in section_groups
+                if re.fullmatch(r"(?:\d+(?:\.\d+)*|[IVXLCDM]+)", str(group["section"] or ""), re.I)
+            }),
         },
     )
 
@@ -899,6 +1223,9 @@ def evaluate_missing_provisions(clauses: list, doc_type: str = "generic_contract
     Never applies software development benchmarks to Employment NDAs or other categories.
     """
     doc_type_lower = (doc_type or "").lower()
+    configured_category = resolve_category(doc_type)
+    if configured_category:
+        return evaluate_configured_provisions(clauses, configured_category)
 
     # Build lookup maps from provided clauses (shared by all evaluators)
     clause_by_sec: dict[str, dict] = {}
